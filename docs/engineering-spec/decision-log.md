@@ -41,3 +41,15 @@ Format per Section 5 of the PM Desk: Decision Authority Protocol.
 - **Owner / review trigger:** Will. Reopens if the service stops or the dev box is rebuilt/replaced.
 
 ---
+
+## DEC-20261201-001
+
+- **Component / decision:** GL-05 (Fix DATABASE_URL and pool connection) -- merge and mark done in tracker.json.
+- **Tier / tolerance basis:** Tier 1, Normal. Reversible (revert commit). No declared sprint tolerance band; PRINCE2/Scrum default applied per Section 7. Scope touches db/pool.ts only, inside Sprint 2 as planned.
+- **Framework basis:** ITIL 4 change enablement -- standard change, verified before execution. DevOps/SRE change management -- rollback-first bias (squash-mergeable, single revert point).
+- **Ground truth queried:** `gh pr checks 7` -- Backend pass (1m34s), Frontend pass (37s) on self-hosted runner rrda-devbox. Local verification: npm test 6/6 pool.test.ts (14/14 suite), npm run build clean, npm run lint 0 errors. Live-DB proof: disposable pgvector/pgvector:pg16 container (rrda-gl05-verify), schema.sql applied (with CREATE EXTENSION vector fix), npm run seed:demo succeeded via DATABASE_URL, direct getPool() SELECT 1 round-trip succeeded via PG* fallback path alone. As of 2026-12-01.
+- **Action:** Branch gl/gl-05-database-url, commit 500868e, PR #7 opened and squash-merged to main (3c723f0), branch deleted on merge. tracker.json GL-05 status pending -> done, gaps [12] cleared.
+- **Reversibility:** Reversible (revert 3c723f0).
+- **Owner / review trigger:** Will. Reopens if GL-30 (docker-compose end-to-end smoke test) surfaces a discrepancy the standalone-container verification missed.
+
+---

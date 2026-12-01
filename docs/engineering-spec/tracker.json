@@ -80,10 +80,10 @@
       "id": "GL-05",
       "title": "Fix DATABASE_URL and pool connection",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "SHIP",
-      "gaps": [12],
-      "branch": "gl/gl-05-db-url",
+      "gaps": [],
+      "branch": "gl/gl-05-database-url",
       "acceptance": [
         ".env.example has DATABASE_URL entry",
         "pool.ts reads DATABASE_URL with fallback to individual PG* vars",
