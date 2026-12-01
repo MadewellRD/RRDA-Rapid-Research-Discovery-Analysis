@@ -214,7 +214,7 @@ Copy `.env.example` to `.env`. The minimum viable set to get running:
 
 | Variable | Required | Description |
 |---|---|---|
-| `DATABASE_URL` | **yes** | PostgreSQL connection string |
+| `DATABASE_URL` | **yes**\* | PostgreSQL connection string |
 | `API_KEY` | **yes** | Secret key for all `/api/v1/admin/*` endpoints. Without this, admin routes return 503. |
 | `OPENAI_API_KEY` | yes* | Used for discovery scoring, synthesis, and embeddings |
 | `GITHUB_TOKEN_1` | recommended | GitHub PAT — unauthenticated API rate limits are extremely low (60 req/hr) |
@@ -225,6 +225,8 @@ Copy `.env.example` to `.env`. The minimum viable set to get running:
 | `SLACK_WEBHOOK_URL` | optional | Incoming webhook for CRITICAL alerts and proposal notifications |
 | `SMTP_HOST` / `SMTP_USER` / `SMTP_PASSWORD` | optional | Email alert delivery |
 | `ALERT_EMAIL` | optional | Recipient for email digests |
+
+\* DATABASE_URL can be omitted if discrete PGHOST / PGPORT / PGUSER / PGPASSWORD / PGDATABASE vars are set instead -- pool.ts falls back to them when DATABASE_URL is unset. A single connection string is preferred; the discrete vars exist for environments (some managed-Postgres providers, some CI secret stores) that inject connection details piecemeal rather than as one URL.
 
 Full variable reference with defaults is in [`.env.example`](.env.example).
 
