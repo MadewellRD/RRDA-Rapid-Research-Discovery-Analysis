@@ -1,4 +1,5 @@
 import cors from 'cors';
+import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
@@ -110,6 +111,21 @@ async function runScan(source: SourceKey, jobId: string): Promise<void> {
 export function createApp() {
   const app = express();
 
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      frameguard: { action: 'deny' },
+    })
+  );
   app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:4173' }));
   app.use(express.json());
 
