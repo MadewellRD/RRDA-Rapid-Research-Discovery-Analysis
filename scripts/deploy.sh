@@ -27,10 +27,13 @@ if [ "$PREV_COMMIT" = "$NEW_COMMIT" ]; then
 fi
 
 echo "📦 Installing dependencies..."
-npm ci --production --ignore-scripts 2>&1 | tail -3
+npm ci --ignore-scripts 2>&1 | tail -3
 
 echo "🔨 Building TypeScript..."
 npm run build 2>&1 | tail -5
+
+echo "🧹 Pruning to production dependencies..."
+npm prune --production 2>&1 | tail -3
 
 echo "🔄 Restarting RRDA services..."
 sudo systemctl restart rrda
@@ -41,11 +44,11 @@ sleep "$HEALTH_TIMEOUT"
 
 HEALTHY=false
 for i in $(seq 1 $MAX_RETRIES); do
-  if systemctl is-active --quiet rrda; then
+  if systemctl is-active --quiet rrda && systemctl is-active --quiet rrda-dashboard; then
     HEALTHY=true
     break
   fi
-  echo "  Attempt $i/$MAX_RETRIES: rrda not active (retrying in 5s...)"
+  echo "  Attempt $i/$MAX_RETRIES: rrda or rrda-dashboard not active (retrying in 5s...)"
   sleep 5
 done
 
@@ -56,8 +59,9 @@ fi
 
 echo "❌ RRDA service failed. Rolling back to ${PREV_COMMIT:0:8}..."
 git checkout "$PREV_COMMIT"
-npm ci --production --ignore-scripts 2>&1 | tail -3
+npm ci --ignore-scripts 2>&1 | tail -3
 npm run build 2>&1 | tail -5
+npm prune --production 2>&1 | tail -3
 sudo systemctl restart rrda
 sudo systemctl restart rrda-dashboard
 sleep "$HEALTH_TIMEOUT"
