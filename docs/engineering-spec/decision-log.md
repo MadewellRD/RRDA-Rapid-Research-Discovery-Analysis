@@ -178,3 +178,25 @@ pm audit fix --force rather than documenting them as exceptions.
 **Reversibility:** Reversible. Test files and config are additive; the 4 `export` keywords are non-breaking.
 
 **Owner and review trigger:** Owner: PM desk (this protocol). Review trigger: if `App.tsx` is ever split into separate component files (a larger refactor, not in current scope), the test imports from `../App` will need updating to match the new module layout.
+
+## DEC-20261202-005
+
+**RRDA component and decision statement:** Dashboard (web interface). Add a top-level React error boundary so an unhandled render error shows a fallback UI instead of a blank white screen, per GL-46's acceptance gate. This closes out Sprint 2 (11/11).
+
+**Tier and tolerance basis:** Tier 1 (Normal). Reversible, additive, inside the current sprint's declared scope for GL-46. No schema, API, or security surface touched.
+
+**Framework basis:** PMBOK 7 performance domains (Delivery), tailored to RRDA's open-source release cadence. Scrum Guide for execution cadence (default per Section 7, no sprint-specific override declared).
+
+**Ground truth queried:** `dashboard/src/main.tsx` (10 lines, no existing error boundary) confirmed the gap stated in GL-46's gate text. As-of: 2026-12-02, local repo state on `gl/gl-46-error-boundary`, dependency GL-35 closed in the same session.
+
+**Action:**
+- `ErrorBoundary.tsx` (new): class component (`getDerivedStateFromError` + `componentDidCatch`), fallback renders an error message and a "Reload dashboard" button (`window.location.reload()`).
+- `main.tsx`: wraps `<App />` in `<ErrorBoundary>` inside the existing `<React.StrictMode>`.
+- 3 new unit tests: renders children normally with no error; catches a thrown render error and shows the fallback with the reload button; clicking reload calls `window.location.reload()`.
+- Verification: `npm test` 15/15 passing exit 0 (12 existing + 3 new); `npm run build` (`tsc` + `vite build`) clean; `npm audit --audit-level=high` 0 vulnerabilities (no new dependencies added).
+- Merged via squash, PR #33, `8c2ecea` on `main`.
+- CI dispatch note: the self-hosted runner (GL-47) serializes the Backend and Frontend jobs on this single-runner setup; the Frontend job for this PR queued for several minutes behind the Backend job before starting, which read as a stall against the Checks API before the run's own job-level timestamps confirmed it was a dispatch delay, not a hang. No code or test change made on account of this — confirmed via the runner's local `_diag` worker log rather than assumption.
+
+**Reversibility:** Reversible. Test files and the ErrorBoundary component are additive; the `main.tsx` change wraps the existing render tree without altering it otherwise.
+
+**Owner and review trigger:** Owner: PM desk (this protocol). Review trigger: none specific — standard review if the top-level render tree in `main.tsx` is restructured later (e.g. GL-44's code splitting, Sprint 7).

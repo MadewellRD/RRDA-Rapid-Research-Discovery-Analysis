@@ -766,7 +766,7 @@
       "id": "GL-46",
       "title": "Add React error boundary to dashboard",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "SHIP",
       "gaps": [],
       "branch": "gl/gl-46-error-boundary",
