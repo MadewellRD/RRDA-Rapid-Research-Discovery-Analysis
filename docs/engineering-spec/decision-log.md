@@ -492,3 +492,23 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 **Reversibility.** Reversible. Additive schema constraint and application code; no existing row's data is altered; revert via git revert and a down-migration if a regression surfaces.
 
 **Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: GL-04 landing, which also unblocks running this migration against a live pgvector-enabled database as part of GL-27's re-verification.
+
+---
+
+## DEC-20261202-019
+
+**RRDA component and decision statement.** Add structured logging via pino across the backend, replacing all raw `console.*` call sites with a typed `logger` singleton controlled by `LOG_LEVEL`, closing GL-40, as of commit `747b511` on `main`.
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible (dependency add, mechanical call-site substitution, no schema or external-contract change). Inside Sprint 5 scope baseline; no schedule/scope/risk tolerance band breached.
+
+**Framework basis.** ITIL 4 change enablement (standard/normal classification) for the mechanical substitution scope; DevOps/SRE change management (rollback-first bias) for the additive, non-breaking nature of the change; PM Desk Section 2 decision quality standard for root-causing rather than working around both downstream breakages the conversion produced (see Notable findings).
+
+**Ground truth queried.** Repo-wide identification of 20 tracked source files containing raw `console.log/info/warn/error/debug` calls (210 call sites total), deliberately excluding untracked `.bak`/`.bak2` scratch files from scope. `npm run build` (initially TS2769 x8, then exit 0 clean after fix). `npm test` (initially 31/32 with one failure, then 32/32 clean after fix). `npm audit --audit-level=high` (clean). GitHub Actions CI on PR #47 (`gh pr checks 47`, `gh run view 46989462313`) on self-hosted runner `rrda-devbox`: Backend pass (1m2s), Frontend pass (50s). All as of 2026-12-02.
+
+**Action.** Added `pino ^9.6.0` dependency. New `src/logger.ts` singleton (`pino({ level: process.env.LOG_LEVEL || 'info' })`). Converted all 210 `console.*` call sites across 20 files to the corresponding `logger.*` call, each file gaining `import logger from '../logger'`. Branch `gl/gl-40-structured-logging`, commit `7baeca7`, PR #47, CI green, merged via `gh pr merge 47 --merge --delete-branch`, main advanced `38ede26..747b511`, branch deleted.
+
+**Notable findings.** Two distinct downstream breakages surfaced from the mechanical conversion and were root-caused rather than suppressed. First: 8 call sites failed TS2769 because pino's typed overloads reject a two-argument call (`logger.error('literal', secondArg)`) whenever `secondArg`'s inferred type is not `any` -- a plain `string` from `.substring()`/`.message`, or `unknown` from an implicitly-typed `catch (error)` block, both break overload resolution where console's permissive signature did not. Fixed by merging each into a single template literal rather than widening types or reverting to console. Second: `ReportGenerator.test.ts`'s `vi.spyOn(console, 'warn')` no longer intercepted the converted call; a first fix (static top-level `import logger` + `vi.spyOn(logger, 'warn')`) still failed because `vi.resetModules()` in `beforeEach` plus the module-under-test's dynamic `await import()` produces a fresh logger instance distinct from the one the test file's static import captured before the reset. Fixed by dynamically importing `logger` inside the test body, after `vi.resetModules()` runs, so the spy attaches to the same post-reset singleton instance `ReportGenerator.js` actually imports.
+
+**Reversibility.** Reversible. Dependency add and mechanical call-site substitution; revert via git revert if a regression surfaces.
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 5 is now fully closed (GL-18, GL-21, GL-22, GL-33, GL-40 done; GL-27 blocked on the open GL-04 dependency per DEC-20261202-017).

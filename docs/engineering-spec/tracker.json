@@ -665,16 +665,16 @@
       "id": "GL-40",
       "title": "Add structured logging with pino",
       "sprint": 5,
-      "status": "pending",
+      "status": "done",
       "severity": "MED",
       "gaps": [],
       "branch": "gl/gl-40-structured-logging",
       "acceptance": [
-        "pino added as dependency",
-        "src/logger.ts singleton exports typed logger",
-        "All console.log and console.error calls replaced with logger.info/logger.error",
-        "LOG_LEVEL env var controls verbosity",
-        "npm run build exits 0"
+        "pino added as dependency -- DONE, merged 747b511",
+        "src/logger.ts singleton exports typed logger -- DONE, merged 747b511",
+        "All console.log and console.error calls replaced with logger.info/logger.error -- DONE, 210 call sites across 20 files, merged 747b511",
+        "LOG_LEVEL env var controls verbosity -- DONE, merged 747b511",
+        "npm run build exits 0 -- DONE, verified clean, merged 747b511"
       ],
       "depends_on": ["GL-02"],
       "blocked_on": null
