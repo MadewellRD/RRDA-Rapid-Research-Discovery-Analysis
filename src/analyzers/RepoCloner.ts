@@ -1,6 +1,9 @@
-import { execSync } from 'child_process';
+import { exec } from 'child_process';
+import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
+
+const execAsync = promisify(exec);
 
 export interface CloneResult {
   success: boolean;
@@ -15,7 +18,7 @@ export class RepoCloner {
   private retentionHours: number;
 
   constructor() {
-    this.clonesDir = process.env.CLONES_DIRECTORY || '/opt/PROMETHEUS/rda/clones';
+    this.clonesDir = process.env.CLONES_DIRECTORY || './clones';
     this.maxSizeMB = parseInt(process.env.MAX_CLONE_SIZE_MB || '500');
     this.retentionHours = parseInt(process.env.CLONE_RETENTION_HOURS || '1');
 
@@ -51,12 +54,11 @@ export class RepoCloner {
       // Normalize URL to HTTPS
       const httpsUrl = this.normalizeUrl(repoUrl);
 
-      // Shallow clone with timeout
-      execSync(
+      // Shallow clone, async so it does not block the event loop
+      await execAsync(
         `git clone --depth 1 --single-branch "${httpsUrl}" "${localPath}"`,
         {
           timeout: 120000, // 2 min timeout
-          stdio: 'pipe',
           env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
         }
       );
@@ -141,12 +143,41 @@ export class RepoCloner {
     return url;
   }
 
+  /**
+   * Cross-platform directory size (MB), computed by recursively summing
+   * file sizes via fs.stat rather than shelling out to `du` (which is not
+   * available on Windows runners/dev boxes).
+   */
   private getDirSizeMB(dirPath: string): number {
     try {
-      const output = execSync(`du -sm "${dirPath}" 2>/dev/null`, { encoding: 'utf8' });
-      return parseFloat(output.split('\t')[0]) || 0;
+      return this.getDirSizeBytes(dirPath) / (1024 * 1024);
     } catch {
       return 0;
     }
+  }
+
+  private getDirSizeBytes(dirPath: string): number {
+    let total = 0;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+
+    for (const entry of entries) {
+      const fullPath = path.join(dirPath, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        total += this.getDirSizeBytes(fullPath);
+      } else if (entry.isFile()) {
+        try {
+          total += fs.statSync(fullPath).size;
+        } catch {
+          // File may have been removed mid-walk; skip it.
+        }
+      }
+    }
+    return total;
   }
 }
