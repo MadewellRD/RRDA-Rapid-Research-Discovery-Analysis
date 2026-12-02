@@ -200,3 +200,30 @@ pm audit fix --force rather than documenting them as exceptions.
 **Reversibility:** Reversible. Test files and the ErrorBoundary component are additive; the `main.tsx` change wraps the existing render tree without altering it otherwise.
 
 **Owner and review trigger:** Owner: PM desk (this protocol). Review trigger: none specific — standard review if the top-level render tree in `main.tsx` is restructured later (e.g. GL-44's code splitting, Sprint 7).
+
+## DEC-20261202-006
+
+**RRDA component and decision statement.** Dockerfile (repo root). Replace the single-stage root-user Dockerfile with a multi-stage build (builder compiles, runtime installs production dependencies only and runs as `USER node`), as of commit `93c3c25` on `main`.
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible change confined to the container build definition; no public API, external data-source ToS, or scoring-interface impact. Within sprint tolerance for Sprint 3.
+
+**Framework basis.** PMBOK 7 performance domains (Project Work, Delivery), tailored to RRDA's open-source release cadence. DevOps/SRE change management: rollback-first bias (prior single-stage image remains reproducible from git history if the new image regresses).
+
+**Ground truth queried.** Read the existing Dockerfile (single-stage, root user, API-only CMD) and docker-compose.yml (as of HEAD, confirmed the `scheduler` service already overrides the container command via `command: ["npm", "run", "start:scheduler"]`, and the `api` service relies on the Dockerfile's default CMD). Read package.json scripts (`start:api`, `start:scheduler`) to confirm the entrypoints the new runtime stage must support unchanged.
+
+**Action.** Rewrote Dockerfile as a two-stage build: `builder` stage (`npm ci`, `COPY src`, `npm run build`), `runtime` stage (`npm ci --omit=dev`, `COPY --from=builder /app/dist ./dist`, `USER node`, `EXPOSE 4000`, default `CMD ["npm","run","start:api"]`). Added an inline comment documenting that the scheduler process shares this image and is started via container-command override, matching the existing docker-compose.yml pattern rather than introducing a process supervisor.
+
+**Verification.**
+- `npm run build`: clean, 0 errors.
+- `docker build .`: succeeds; multi-stage layers build and cache correctly; 0 vulnerabilities reported by `npm ci --omit=dev` in the runtime stage.
+- `docker compose up -d postgres api scheduler`: all three containers start; postgres reports healthy; api starts and listens on `:4000` with no errors.
+- Scheduler container's default run under this compose config fails fast with `Fatal error: Error: No GitHub tokens configured` (application code, `GitHubScanner`). This is a missing-credential condition in the unconfigured local environment, not a defect introduced by this Dockerfile change — the prior single-stage image would hit the identical application-level guard under the same missing `GITHUB_TOKEN_1/2`. Isolated the Docker-layer concern from the credential gap by running `docker compose run --rm -e GITHUB_TOKEN_1=dummy -e GITHUB_USERNAME_1=dummy scheduler node -e "..."`, which confirmed the container boots cleanly under the new image and runs as uid 1000 (the `node` user), verifying the `USER node` directive is effective.
+- `docker compose down`: clean teardown, no errors.
+
+No code or test change was made to GitHubScanner's credential requirement; it is out of scope for GL-14 and is not tracked as a gap here since it is pre-existing, documented application behavior (missing env vars fail fast by design).
+
+PR #34 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pull/34`), commit `51319eb` squash-merged to `main` as `93c3c25`. CI: Backend pass (1m9s), Frontend pass (46s).
+
+**Reversibility.** Reversible. Prior single-stage Dockerfile is recoverable from git history (`Dockerfile.bak` also retained locally, untracked).
+
+**Owner and review trigger.** Owner: Will (PM Desk ratification, Tier 1 autonomous execution). Review trigger: any future change to the scheduler's startup model (e.g. introducing a process supervisor to run API and scheduler in one container) should revisit this Dockerfile's CMD/override documentation.
