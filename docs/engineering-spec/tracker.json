@@ -598,7 +598,7 @@
       "id": "GL-36",
       "title": "Add rate limiting to admin API endpoints",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "SHIP",
       "gaps": [],
       "branch": "gl/gl-36-admin-rate-limit",
