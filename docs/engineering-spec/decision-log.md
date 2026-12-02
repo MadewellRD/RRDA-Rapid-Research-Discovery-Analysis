@@ -599,4 +599,22 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Reversibility.** N/A (no code change; a verification record).
 
-**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-09, GL-10, GL-17, GL-20, GL-32, GL-44.
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-09, GL-10, GL-17, GL-20, GL-32, GL-44.
+
+## DEC-20261202-025
+
+**RRDA component and decision statement.** `src/scanners/RedditScanner.ts`: add explicit HTTP 429 handling with exponential backoff to both `scanSubreddits()` and `searchByKeywords()`, closing GL-09, as of commit `2887133` merged to `main` at `bb32681`.
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible (single scanner file plus a new unit test, no schema/infra/contract change); the retry-budget and non-recoverable-failure behavior is new runtime behavior worth a notification-bearing record, not a Tier 0 tracker-only update. Inside Sprint 7 scope baseline.
+
+**Framework basis.** DevOps/SRE change management (rollback-first bias, blast-radius limited to one scanner): exponential backoff with a bounded retry budget is the standard mitigation for a rate-limited upstream dependency, and the non-recoverable path degrades to an empty result for one subreddit/keyword rather than throwing and aborting the whole scan run.
+
+**Ground truth queried.** `src/scanners/RedditScanner.ts` (read in full before changing it: confirmed the prior implementation had no status-code check at all, only a content-type sniff that treated Reddit's rate-limit HTML page as the sole rate-limit signal, with no handling of a bare HTTP 429 JSON/empty response). `docs/engineering-spec/tracker.json` line 145 (read the GL-09 acceptance gate verbatim via `search_repo` rather than relying on the paraphrase carried over in a prior session summary: three items -- explicit 429 handling with exponential backoff max 3 retries, non-recoverable failure logs and returns [], unit test with mock fetch). `src/__tests__/client.test.ts` (confirmed the repo's existing test convention: `src/__tests__/*.test.ts`, vitest, relative `../` imports with `.js` extensions). `npm run build` (tsc, exit 0). `npm test` (full suite, exit 0, 9 files / 36 tests, including the new `RedditScanner.test.ts` at 4/4). `npm run lint`: exit 1, but every one of the 428 errors is in untracked `.cjs`/`.ps1` scratch files from prior GL items (confirmed via `git status --short` immediately before staging) -- neither changed file (`RedditScanner.ts`, `RedditScanner.test.ts`) appears in the lint output. GitHub Actions CI on PR #52 (`gh pr checks 52`): Backend pass (1m29s), Frontend pass (50s). All as of 2026-12-02.
+
+**Action.** Added a private `fetchWithBackoff(url, context, maxRetries = 3)` helper, used by both scan methods in place of their bare `fetch()` calls. On HTTP 429 it retries with exponential backoff (honors a numeric `Retry-After` header when present, else 1s/2s/4s), up to 3 retries (4 attempts total); on any other status it returns the `Response` unchanged, leaving each caller's existing content-type/JSON check (for Reddit's HTML rate-limit page) untouched. Once the retry budget is exhausted it logs and returns `null`; both callers treat `null` as an empty contribution for that one subreddit/keyword and `continue`, so one exhausted item does not abort the rest of the run. Added `src/__tests__/RedditScanner.test.ts` (4 tests: recovers within budget, gives up after exhausting it, keeps scanning remaining subreddits after a non-recoverable 429, does not retry a non-429 status at all), with `sleep` spied to skip real delays. Branch `gl/gl-09-reddit-resilience`, commit `2887133`, PR #52, CI green, merged via `gh pr merge 52 --merge --delete-branch`, main advanced `d21feb0..bb32681`, branch deleted.
+
+**Notable findings.** None beyond the acceptance gate itself. The literal gate wording ("scanner ... returns []") is satisfied exactly when the non-recoverable subreddit/keyword is the only one requested; with multiple subreddits requested, a single non-recoverable 429 now degrades gracefully (that subreddit contributes nothing, the others still scan) rather than either throwing or silently retrying forever, which is the substantively correct behavior the gate's wording is getting at.
+
+**Reversibility.** Reversible. Single file plus one new test file; revert via git revert if a regression surfaces.
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-10, GL-17, GL-20, GL-32, GL-44.

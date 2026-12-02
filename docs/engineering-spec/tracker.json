@@ -145,14 +145,14 @@
       "id": "GL-09",
       "title": "Reddit scanner resilience",
       "sprint": 7,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [8],
       "branch": "gl/gl-09-reddit-resilience",
       "acceptance": [
-        "RedditScanner has explicit 429 handling with exponential backoff (max 3 retries)",
-        "On non-recoverable failure, scanner logs and returns []",
-        "Unit test verifies graceful handling of a 429 response (mock fetch)"
+        "RedditScanner has explicit 429 handling with exponential backoff (max 3 retries) -- DONE, fetchWithBackoff() retries up to 3 times with Retry-After-aware exponential backoff (1s/2s/4s fallback), merged bb32681",
+        "On non-recoverable failure, scanner logs and returns [] -- DONE, exhausted retry budget logs and returns null; both callers treat it as an empty contribution and continue",
+        "Unit test verifies graceful handling of a 429 response (mock fetch) -- DONE, src/__tests__/RedditScanner.test.ts, 4/4 passing"
       ],
       "depends_on": ["GL-02"],
       "blocked_on": null
