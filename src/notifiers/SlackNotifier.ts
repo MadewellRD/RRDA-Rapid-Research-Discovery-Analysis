@@ -8,6 +8,15 @@ export interface SlackAlert {
   color?: string;
 }
 
+// Block Kit has no native "color bar" the way legacy attachments did, so severity
+// is communicated via a colored-square emoji in a context block instead.
+const SEVERITY_INDICATOR: Record<SlackAlert['type'], string> = {
+  critical: '🟥',
+  high: '🟧',
+  daily_digest: '🟩',
+  weekly_report: '🟦',
+};
+
 export class SlackNotifier {
   private webhookUrl: string;
 
@@ -26,31 +35,35 @@ export class SlackNotifier {
    */
   async sendCriticalAlert(discovery: Discovery): Promise<void> {
     const message = {
-      text: `🚨 *CRITICAL COMPETITIVE THREAT DETECTED*`,
-      attachments: [
+      text: '🚨 CRITICAL COMPETITIVE THREAT DETECTED',
+      blocks: [
         {
-          color: '#FF0000',
-          title: discovery.title,
-          title_link: discovery.url,
+          type: 'header',
+          text: { type: 'plain_text', text: '🚨 CRITICAL COMPETITIVE THREAT DETECTED', emoji: true },
+        },
+        {
+          type: 'section',
+          text: { type: 'mrkdwn', text: `*<${discovery.url}|${discovery.title}>*` },
+        },
+        {
+          type: 'section',
           fields: [
-            {
-              title: 'Source',
-              value: discovery.source,
-              short: true,
-            },
-            {
-              title: 'Stars/Upvotes',
-              value: `${discovery.stars || discovery.upvotes || 0}`,
-              short: true,
-            },
-            {
-              title: 'Description',
-              value: discovery.description?.substring(0, 200) || 'No description',
-              short: false,
-            },
+            { type: 'mrkdwn', text: `*Source:*\n${discovery.source}` },
+            { type: 'mrkdwn', text: `*Stars/Upvotes:*\n${discovery.stars || discovery.upvotes || 0}` },
           ],
-          footer: 'RRDA Intelligence',
-          ts: Math.floor(Date.now() / 1000),
+        },
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text: `*Description:*\n${discovery.description?.substring(0, 200) || 'No description'}`,
+          },
+        },
+        {
+          type: 'context',
+          elements: [
+            { type: 'mrkdwn', text: `${SEVERITY_INDICATOR.critical} Severity: CRITICAL  ·  RRDA Intelligence` },
+          ],
         },
       ],
     };
@@ -63,31 +76,32 @@ export class SlackNotifier {
    */
   async sendHighPriorityAlert(discovery: Discovery, assessment: any): Promise<void> {
     const message = {
-      text: `⚠️  *High Priority Discovery*`,
-      attachments: [
+      text: '⚠️ High Priority Discovery',
+      blocks: [
         {
-          color: '#FFA500',
-          title: discovery.title,
-          title_link: discovery.url,
+          type: 'header',
+          text: { type: 'plain_text', text: '⚠️ High Priority Discovery', emoji: true },
+        },
+        {
+          type: 'section',
+          text: { type: 'mrkdwn', text: `*<${discovery.url}|${discovery.title}>*` },
+        },
+        {
+          type: 'section',
           fields: [
-            {
-              title: 'Threat Score',
-              value: `${assessment.threatScore}/10`,
-              short: true,
-            },
-            {
-              title: 'Opportunity Score',
-              value: `${assessment.opportunityScore}/10`,
-              short: true,
-            },
-            {
-              title: 'Recommended Action',
-              value: assessment.recommendedAction,
-              short: false,
-            },
+            { type: 'mrkdwn', text: `*Threat Score:*\n${assessment.threatScore}/10` },
+            { type: 'mrkdwn', text: `*Opportunity Score:*\n${assessment.opportunityScore}/10` },
           ],
-          footer: 'RRDA Intelligence',
-          ts: Math.floor(Date.now() / 1000),
+        },
+        {
+          type: 'section',
+          text: { type: 'mrkdwn', text: `*Recommended Action:*\n${assessment.recommendedAction}` },
+        },
+        {
+          type: 'context',
+          elements: [
+            { type: 'mrkdwn', text: `${SEVERITY_INDICATOR.high} Severity: HIGH  ·  RRDA Intelligence` },
+          ],
         },
       ],
     };
@@ -104,35 +118,35 @@ export class SlackNotifier {
     high: number;
     topDiscoveries: Discovery[];
   }): Promise<void> {
-    const discoveries = stats.topDiscoveries.slice(0, 5).map((d, i) => {
-      return `${i + 1}. *${d.title}* (${d.stars || d.upvotes || 0} ⭐)\n   ${d.url}`;
-    }).join('\n\n');
+    const discoveries = stats.topDiscoveries
+      .slice(0, 5)
+      .map((d, i) => `${i + 1}. *${d.title}* (${d.stars || d.upvotes || 0} ⭐)\n   ${d.url}`)
+      .join('\n\n');
 
     const message = {
-      text: `📊 *RRDA Daily Intelligence Digest*`,
-      attachments: [
+      text: '📊 RRDA Daily Intelligence Digest',
+      blocks: [
         {
-          color: '#36A64F',
+          type: 'header',
+          text: { type: 'plain_text', text: '📊 RRDA Daily Intelligence Digest', emoji: true },
+        },
+        {
+          type: 'section',
           fields: [
-            {
-              title: 'Total Discoveries',
-              value: `${stats.totalDiscoveries}`,
-              short: true,
-            },
-            {
-              title: 'Critical Threats',
-              value: `${stats.critical}`,
-              short: true,
-            },
-            {
-              title: 'High Priority',
-              value: `${stats.high}`,
-              short: true,
-            },
+            { type: 'mrkdwn', text: `*Total Discoveries:*\n${stats.totalDiscoveries}` },
+            { type: 'mrkdwn', text: `*Critical Threats:*\n${stats.critical}` },
+            { type: 'mrkdwn', text: `*High Priority:*\n${stats.high}` },
           ],
-          text: `*Top 5 Discoveries:*\n\n${discoveries}`,
-          footer: 'RRDA Daily Report',
-          ts: Math.floor(Date.now() / 1000),
+        },
+        {
+          type: 'section',
+          text: { type: 'mrkdwn', text: `*Top 5 Discoveries:*\n\n${discoveries}` },
+        },
+        {
+          type: 'context',
+          elements: [
+            { type: 'mrkdwn', text: `${SEVERITY_INDICATOR.daily_digest} RRDA Daily Report` },
+          ],
         },
       ],
     };
@@ -153,44 +167,47 @@ export class SlackNotifier {
     topOpportunities: Discovery[];
     trends: string[];
   }): Promise<void> {
-    const threats = report.topThreats.slice(0, 3).map((d, i) => {
-      return `${i + 1}. ${d.title}`;
-    }).join('\n');
-
-    const opportunities = report.topOpportunities.slice(0, 3).map((d, i) => {
-      return `${i + 1}. ${d.title}`;
-    }).join('\n');
+    const threats = report.topThreats.slice(0, 3).map((d, i) => `${i + 1}. ${d.title}`).join('\n');
+    const opportunities = report.topOpportunities.slice(0, 3).map((d, i) => `${i + 1}. ${d.title}`).join('\n');
 
     const message = {
-      text: `📈 *Weekly Strategic Intelligence Report*`,
-      attachments: [
+      text: '📈 Weekly Strategic Intelligence Report',
+      blocks: [
         {
-          color: '#4A90E2',
-          title: `Week of ${report.weekStart.toLocaleDateString()}`,
-          fields: [
-            {
-              title: '📊 Overview',
-              value: `Total: ${report.totalDiscoveries} | Critical: ${report.critical} | High: ${report.high}`,
-              short: false,
-            },
-            {
-              title: '🚨 Top Competitive Threats',
-              value: threats || 'None',
-              short: false,
-            },
-            {
-              title: '💡 Top Opportunities',
-              value: opportunities || 'None',
-              short: false,
-            },
-            {
-              title: '📈 Market Trends',
-              value: report.trends.join('\n') || 'No significant trends',
-              short: false,
-            },
+          type: 'header',
+          text: { type: 'plain_text', text: '📈 Weekly Strategic Intelligence Report', emoji: true },
+        },
+        {
+          type: 'section',
+          text: { type: 'mrkdwn', text: `*Week of ${report.weekStart.toLocaleDateString()}*` },
+        },
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text: `*📊 Overview*\nTotal: ${report.totalDiscoveries} | Critical: ${report.critical} | High: ${report.high}`,
+          },
+        },
+        {
+          type: 'section',
+          text: { type: 'mrkdwn', text: `*🚨 Top Competitive Threats*\n${threats || 'None'}` },
+        },
+        {
+          type: 'section',
+          text: { type: 'mrkdwn', text: `*💡 Top Opportunities*\n${opportunities || 'None'}` },
+        },
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text: `*📈 Market Trends*\n${report.trends.join('\n') || 'No significant trends'}`,
+          },
+        },
+        {
+          type: 'context',
+          elements: [
+            { type: 'mrkdwn', text: `${SEVERITY_INDICATOR.weekly_report} RRDA Weekly Report` },
           ],
-          footer: 'RRDA Weekly Report',
-          ts: Math.floor(Date.now() / 1000),
         },
       ],
     };
@@ -202,21 +219,22 @@ export class SlackNotifier {
    * Send custom alert
    */
   async sendCustomAlert(alert: SlackAlert): Promise<void> {
-    const colorMap = {
-      critical: '#FF0000',
-      high: '#FFA500',
-      daily_digest: '#36A64F',
-      weekly_report: '#4A90E2',
-    };
+    const indicator = SEVERITY_INDICATOR[alert.type];
 
     const message = {
       text: alert.title,
-      attachments: [
+      blocks: [
         {
-          color: alert.color || colorMap[alert.type],
-          text: alert.message,
-          footer: 'RRDA Intelligence',
-          ts: Math.floor(Date.now() / 1000),
+          type: 'header',
+          text: { type: 'plain_text', text: alert.title, emoji: true },
+        },
+        {
+          type: 'section',
+          text: { type: 'mrkdwn', text: alert.message },
+        },
+        {
+          type: 'context',
+          elements: [{ type: 'mrkdwn', text: `${indicator} RRDA Intelligence` }],
         },
       ],
     };
@@ -231,12 +249,14 @@ export class SlackNotifier {
     try {
       const message = {
         text: '✅ RRDA Alert System Test',
-        attachments: [
+        blocks: [
           {
-            color: '#36A64F',
-            text: 'Slack notifications are working correctly!',
-            footer: 'RRDA Test',
-            ts: Math.floor(Date.now() / 1000),
+            type: 'section',
+            text: { type: 'mrkdwn', text: '✅ *RRDA Alert System Test*\nSlack notifications are working correctly!' },
+          },
+          {
+            type: 'context',
+            elements: [{ type: 'mrkdwn', text: `${SEVERITY_INDICATOR.daily_digest} RRDA Test` }],
           },
         ],
       };
