@@ -413,14 +413,14 @@
       "id": "GL-25",
       "title": "Fix tsconfig moduleResolution",
       "sprint": 6,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [33],
-      "branch": "gl/gl-25-tsconfig",
+      "branch": "gl/gl-25-tsconfig-moduleresolution",
       "acceptance": [
-        "tsconfig.json moduleResolution changed from node to node16",
-        "npm run build exits 0",
-        "No new import path errors introduced"
+        "tsconfig.json moduleResolution changed from node to node16 -- DONE, module also changed ES2022->Node16 (TS5110 constraint), merged fabbcb4",
+        "npm run build exits 0 -- DONE, verified clean before and after",
+        "No new import path errors introduced -- DONE, fixed 20 pre-existing logger import statements missing .js extension (TS2835), confirmed via tsc --noEmit no other relative imports affected, merged fabbcb4"
       ],
       "depends_on": ["GL-02"],
       "blocked_on": null

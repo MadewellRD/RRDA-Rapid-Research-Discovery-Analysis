@@ -529,4 +529,22 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Reversibility.** Reversible. Single stylesheet link addition; revert via git revert if a regression surfaces.
 
-**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Noted in passing: `dashboard/index.html`'s `<html>` element already carries `lang="en"`, so GL-45 (Sprint 6, same acceptance concern) may already be satisfied -- verify directly when GL-45 is taken up rather than assuming from this note.
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Noted in passing: `dashboard/index.html`'s `<html>` element already carries `lang="en"`, so GL-45 (Sprint 6, same acceptance concern) may already be satisfied -- verify directly when GL-45 is taken up rather than assuming from this note.
+
+## DEC-20261202-021
+
+**RRDA component and decision statement.** `tsconfig.json`: change `moduleResolution` from `node` to `node16` (and `module` from `ES2022` to `Node16`), closing GL-25, as of commit `fabbcb4` on `main`. Sprint 6, item 2 of 4.
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible (compiler-option change plus 20 single-line import-path edits, no runtime behavior change). Inside Sprint 6 scope baseline; no schedule/scope/risk tolerance band breached.
+
+**Framework basis.** ITIL 4 change enablement (standard classification) for a build-configuration correction; DevOps/SRE change management (rollback-first bias, blast-radius limited to compile-time resolution) for scoping the fix to exactly the files `tsc --noEmit` flagged rather than a speculative wider rewrite.
+
+**Ground truth queried.** `tsconfig.json` (original `moduleResolution: "node"` confirmed mismatched against `package.json`'s `"type": "module"`). `npx tsc --noEmit` run before any edit (baseline clean, 0 errors under the old config, confirming the change was a correctness upgrade, not a regression fix). After setting `moduleResolution: "node16"` alone: TS5110 (`module` must also be `"Node16"`). After setting both: 20x TS2835, all on the `logger` import line of the 20 files GL-40 had added that import to, zero `TS2307` errors (confirming no other relative import in the codebase was affected). `npm run build` (exit 0, clean) and `npm test` (32/32 passing, 8 test files) after the fix. GitHub Actions CI on PR #49 (`gh pr checks 49`): full `gh run view` job detail confirmed Backend pass (1m6s, including its own "Lint (if configured)" and "Type check" steps both green) and Frontend pass (35s). All as of 2026-12-02.
+
+**Action.** Changed `tsconfig.json` (`moduleResolution` -> `"node16"`, `module` -> `"Node16"`). Added `.js` extension to the `logger` import statement in the 20 affected `src/**/*.ts` files. Branch `gl/gl-25-tsconfig-moduleresolution`, commit `5aa999f`, PR #49, CI green, merged via `gh pr merge 49 --merge --delete-branch`, main advanced `944b363..fabbcb4`, branch deleted.
+
+**Notable findings.** A local `npm run lint` run from the repo root returned exit 1 (308 errors, 9 warnings) during this item's verification. Investigated and confirmed out of scope: the overwhelming majority are `@typescript-eslint/no-require-imports`/`no-undef` findings against untracked `.gl*.cjs` scratch scripts accumulated in the repo root this session (never staged, never committed, invisible to any fresh checkout). The remainder are pre-existing `@typescript-eslint/no-unused-vars` warnings (not errors) on caught-error variables in tracked `src/*.ts` files, none introduced by this change. Confirmed via PR #49's own CI run that the repo's actual lint step (scoped to `src/` only) passed cleanly, validating this conclusion against ground truth rather than assumption. Flagging the scratch-file volume as a housekeeping item: harmless to CI and git history, but noisy for any repo-root-scoped local tooling going forward.
+
+**Reversibility.** Reversible. Compiler-option and import-path changes only; revert via git revert if a regression surfaces.
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 6 remaining: GL-28, GL-45.
