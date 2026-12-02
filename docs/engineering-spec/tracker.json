@@ -648,7 +648,7 @@
       "id": "GL-39",
       "title": "Add GET /health endpoint",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "MED",
       "gaps": [],
       "branch": "gl/gl-39-health-endpoint",
