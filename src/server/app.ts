@@ -126,7 +126,21 @@ export function createApp() {
       frameguard: { action: 'deny' },
     })
   );
-  app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:4173' }));
+  // CORS_ORIGINS is a comma-separated allowlist. In production, an unset or
+  // empty CORS_ORIGINS means no origins are allowed (fail closed) rather than
+  // falling back to a permissive default -- cross-origin requests are rejected
+  // until an operator explicitly configures the allowlist.
+  const isProduction = process.env.NODE_ENV === 'production';
+  const configuredOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const corsOrigins = configuredOrigins.length > 0
+    ? configuredOrigins
+    : isProduction
+      ? []
+      : ['http://localhost:4173'];
+  app.use(cors({ origin: corsOrigins }));
   app.use(express.json());
 
   // ──────────────────── General (non-admin) rate limiter ────────────────────
