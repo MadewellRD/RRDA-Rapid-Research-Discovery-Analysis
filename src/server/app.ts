@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';

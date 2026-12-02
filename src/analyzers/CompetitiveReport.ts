@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import { CodeAnalysis } from './CodeAnalyzer.js';
 import { ArchitectureAnalysis } from './ArchitectureExtractor.js';
 import { createLLMClient, getDefaultModel, isLocalProvider } from '../llm/client.js';

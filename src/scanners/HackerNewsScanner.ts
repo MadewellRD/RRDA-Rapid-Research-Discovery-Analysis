@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import { Discovery } from '../types/index.js';
 
 interface HNItem {

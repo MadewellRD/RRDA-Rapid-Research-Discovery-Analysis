@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 /**
  * CLI runner for individual scanners.
  *

@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getPool } from '../database/pool.js';

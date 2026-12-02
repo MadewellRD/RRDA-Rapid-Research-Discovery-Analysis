@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 /**
  * Shared database pool — singleton for the entire RDA process.
  *
