@@ -113,9 +113,9 @@
       "id": "GL-07",
       "title": "Remove hardcoded compose env overrides",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
-      "gaps": [6, 15],
+      "gaps": [],
       "branch": "gl/gl-07-compose-env",
       "acceptance": [
         "docker-compose.yml removes hardcoded LLM_PROVIDER=bitnet override",

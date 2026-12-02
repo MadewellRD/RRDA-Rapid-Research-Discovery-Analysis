@@ -53,3 +53,14 @@ Format per Section 5 of the PM Desk: Decision Authority Protocol.
 - **Owner / review trigger:** Will. Reopens if GL-30 (docker-compose end-to-end smoke test) surfaces a discrepancy the standalone-container verification missed.
 
 ---
+## DEC-20261201-002
+
+- **Component / decision:** GL-07 (Remove hardcoded compose env overrides) -- merge and mark done in tracker.json.
+- **Tier / tolerance basis:** Tier 1, Normal. Reversible (revert commit). No declared sprint tolerance band; PRINCE2/Scrum default applied per Section 7. Scope touches docker-compose.yml and .env.example only, inside Sprint 2 as planned.
+- **Framework basis:** ITIL 4 change enablement -- standard change, verified before execution. DevOps/SRE change management -- rollback-first bias (squash-mergeable, single revert point).
+- **Ground truth queried:** `gh pr checks 8` -- Backend pass (2m11s), Frontend pass (53s) on self-hosted runner rrda-devbox. Local verification: `docker compose config` confirmed LLM_PROVIDER resolves to openai (matching .env.example default) with no override set, and every api/web environment entry resolves via ${VAR:-default} substitution rather than a hardcoded literal. As of 2026-12-01.
+- **Action:** Branch gl/gl-07-compose-env, commit 3b3211c, PR #8 opened and squash-merged to main (dd397d2), branch deleted on merge. tracker.json GL-07 status pending -> done, gaps [6, 15] cleared.
+- **Reversibility:** Reversible (revert dd397d2).
+- **Owner / review trigger:** Will. Reopens if GL-06 (compose health conditions, depends on GL-39) or GL-30 (end-to-end smoke test) surfaces an environment-resolution discrepancy this change did not anticipate.
+
+---
