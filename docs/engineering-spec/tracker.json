@@ -615,10 +615,10 @@
       "id": "GL-37",
       "title": "Add dependency vulnerability scanning",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "SHIP",
       "gaps": [],
-      "branch": "gl/gl-37-dep-scanning",
+      "branch": "gl/gl-37-npm-audit",
       "acceptance": [
         "npm audit --audit-level=high step added to CI workflow",
         "Dependabot config (.github/dependabot.yml) present for npm ecosystem",

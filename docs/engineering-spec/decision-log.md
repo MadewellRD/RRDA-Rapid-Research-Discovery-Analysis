@@ -64,3 +64,16 @@ Format per Section 5 of the PM Desk: Decision Authority Protocol.
 - **Owner / review trigger:** Will. Reopens if GL-06 (compose health conditions, depends on GL-39) or GL-30 (end-to-end smoke test) surfaces an environment-resolution discrepancy this change did not anticipate.
 
 ---
+
+## DEC-20261201-003
+
+- **RRDA component and decision statement**: GL-37 (Add dependency vulnerability scanning). Add 
+pm audit --audit-level=high to CI (backend + dashboard), add Dependabot config for npm and github-actions ecosystems, and remediate the then-current audit findings via 
+pm audit fix / 
+pm audit fix --force rather than documenting them as exceptions.
+- **Tier and tolerance basis**: Tier 1, Normal. Reversible dependency and CI-config change; no production, personnel, budget, or compliance dimension; inside Sprint 2 scope-baseline tolerance (adds a scanning gate the tracker already scoped for GL-37).
+- **Framework basis**: ITIL 4 change enablement (standard/normal/emergency) for the CI-gate classification; DevOps/SRE change management (rollback-first bias) for choosing to force-fix and then verify rather than carry known vulnerabilities forward; PM Desk Section 2 Decision quality standard (	he correct path is the best available one, not the easiest) for choosing the harder major-version remediation over an exception note.
+- **Ground truth queried**: local repo state via nMCP execute (`npm audit`, `npm audit fix`, `npm audit fix --force`, `npm test`, `npm run build`, `npm run lint`, `npm ci`), GitHub Actions CI runs on PR #9 (`gh pr checks 9`) as of 2026-12-01.
+- **Action**: PR #9 (`gl/gl-37-npm-audit` -> `main`) squash-merged to `c6b6fce`. Changes: CI workflow gains `npm audit --audit-level=high` step on both Backend and Frontend jobs; `.github/dependabot.yml` added (npm root, npm dashboard, github-actions, weekly); root and dashboard `package-lock.json` regenerated clearing all audit findings down to 1 pre-existing low-severity esbuild advisory (no fix available without a breaking change out of scope for this item); `vitest` bumped to 5.1.2, `nodemailer` to 10.6.2, `node-cron` to 4.6.0 (required a type-import fix in `src/scheduler/index.ts` for the removed `cron.ScheduledTask` namespace); root `@types/node` bumped 20.10.5 -> 22.10.0 to satisfy vitest 5.1.2's peer dependency and let `npm ci` (CI's strict resolver) succeed, after that gap caused the first CI run on this PR to fail on the Backend job.
+- **Reversibility**: Reversible. Dependency version bumps and a CI step; revert via git revert if a regression surfaces.
+- **Owner and review trigger**: Will. Reopens if a future `npm audit` surfaces a new high/critical finding (CI gate will fail the build and surface it directly), or if the esbuild advisory gets a fix release (tracked passively via Dependabot).
