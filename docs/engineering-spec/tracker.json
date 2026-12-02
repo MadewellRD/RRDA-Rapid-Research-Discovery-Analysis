@@ -297,7 +297,7 @@
       "id": "GL-18",
       "title": "Resolve Discovery interface camelCase/snake_case inconsistency",
       "sprint": 5,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [25],
       "branch": "gl/gl-18-discovery-type",

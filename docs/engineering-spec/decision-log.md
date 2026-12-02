@@ -395,3 +395,21 @@ Committed as `5092917` on `gl/gl-43-cors-allowlist`, opened as PR #41 (`https://
 **Reversibility.** Reversible. Single application-layer change (cors() origin resolution) plus documentation; revert via git revert if a regression surfaces. The env var rename (`CORS_ORIGIN` to `CORS_ORIGINS`) is a breaking config change for anyone with `CORS_ORIGIN` already set in a deployed `.env` -- flagging this explicitly since it is the one non-trivially-reversible edge of an otherwise reversible change.
 
 **Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if a deployed environment still sets the old `CORS_ORIGIN` var after this change ships, its CORS configuration will silently stop taking effect (the new code reads only `CORS_ORIGINS`) -- worth a one-time check during the next deploy. Also reopens if the discrepancy's root cause (how tracker.json came to mark this item done before it was implemented) is later identified, so the gap noted above can be closed with an actual explanation rather than left as an open question.
+
+### DEC-20261202-014
+
+**RRDA component and decision statement.** Remove the duplicate `discoveredAt?: Date` field from the `Discovery` interface in `src/types/index.ts`, leaving `discovered_at?: Date` as the interface's single naming, as of main `61aaa0f`.
+
+**Tier and tolerance basis.** Tier 0, Standard. A dead, unused duplicate field removed from a type declaration with no call-site impact. Reversible, low impact, inside the standard tolerance band.
+
+**Framework basis.** PMBOK 7 performance domains (Project Work), tailored to RRDA's open-source release cadence. No framework ambiguity: a type cleanup with a build and test gate.
+
+**Ground truth queried.** Searched the full repository (183 files scanned, `.git`/`dist`/`node_modules` excluded) for both `discoveredAt` and `discovered_at` before making any change. Findings: `discovered_at` (snake_case) was already the only form used in live code — the database schema column (`src/database/schema.sql`), every SQL reference in `ReportGenerator.ts`, `app.ts`, `InnovationAgent.ts`, `seed-demo.ts`, and the dashboard's `App.tsx` plus its test. `discoveredAt` (camelCase) had zero real usages anywhere in the codebase outside the duplicate declaration on the `Discovery` interface itself. This matches gap 25 in `docs/engineering-spec/gaps.md` exactly: the interface carried both names, but only one was ever load-bearing.
+
+**Action.** Removed `discoveredAt?: Date;` from `Discovery` in `src/types/index.ts`. `discovered_at?: Date;` remains as the interface's only naming. `npm run build` exits 0 (tsc clean). `npm test` exits 0 (7 test files, 29 tests, all passing). No call sites referenced the removed field, so the acceptance criterion "all references to discoveredAt updated to discovered_at throughout codebase" is satisfied by removal: there was nothing left to migrate.
+
+Commit `465054b` on branch `gl/gl-18-discovery-type`, PR #42, merged to main at `145e9cd` (squash merge, branch deleted).
+
+**Reversibility.** Reversible. Re-adding the field would restore the prior duplicate state with no data loss, since nothing in the codebase or database depends on the camelCase name.
+
+**Owner and review trigger.** Owner: RRDA go-live run. Review trigger: none outstanding. No further call sites exist to watch; this closes gap 25 cleanly.
