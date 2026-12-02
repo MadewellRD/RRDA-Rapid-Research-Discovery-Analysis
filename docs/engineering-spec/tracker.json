@@ -548,15 +548,15 @@
       "id": "GL-33",
       "title": "Document and enforce discovery status state machine",
       "sprint": 5,
-      "status": "pending",
+      "status": "done",
       "severity": "MED",
       "gaps": [],
       "branch": "gl/gl-33-status-state-machine",
       "acceptance": [
-        "Discovery status values enumerated in src/types/index.ts as const enum or union",
-        "State transition diagram in docs/engineering-spec/index.md",
-        "getCriticalDiscoveries() filter uses typed status values",
-        "npm run build exits 0"
+        "Discovery status values enumerated in src/types/index.ts as const enum or union -- DONE, merged 38ede26",
+        "State transition diagram in docs/engineering-spec/index.md -- DONE, merged 38ede26",
+        "getCriticalDiscoveries() filter uses typed status values -- DONE, merged 38ede26",
+        "npm run build exits 0 -- DONE, verified pre-merge"
       ],
       "depends_on": ["GL-18"],
       "blocked_on": null
