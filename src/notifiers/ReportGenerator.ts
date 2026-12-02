@@ -152,7 +152,6 @@ export class ReportGenerator {
     const result = await this.pool.query(
       `SELECT * FROM discoveries
        WHERE intelligence_level = 'CRITICAL'
-       AND status = 'analyzed'
        AND discovered_at >= NOW() - INTERVAL '24 hours'
        ORDER BY discovered_at DESC`
     );
@@ -178,7 +177,8 @@ export class ReportGenerator {
 
     const result = await this.pool.query(
       `SELECT metadata FROM discoveries
-       WHERE discovered_at >= $1 AND discovered_at < $2`,
+       WHERE discovered_at >= $1 AND discovered_at < $2
+       LIMIT 1000`,
       [start, end]
     );
 
@@ -221,12 +221,14 @@ export class ReportGenerator {
   }
 
   private calculateCostSavings(
-    threats: Discovery[],
-    opportunities: Discovery[]
+    _threats: Discovery[],
+    _opportunities: Discovery[]
   ): number {
-    const threatValue = threats.length * 50000;
-    const opportunityValue = opportunities.slice(0, 3).length * 100000;
-    return threatValue + opportunityValue;
+    console.warn(
+      '[ReportGenerator] calculateCostSavings: no real cost model is configured; ' +
+        'returning 0 instead of the previous hardcoded fake multipliers.'
+    );
+    return 0;
   }
 
   private getWeekStart(date?: Date): Date {
