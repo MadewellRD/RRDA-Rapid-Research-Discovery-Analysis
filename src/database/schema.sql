@@ -1,4 +1,10 @@
 -- RDA Intelligence Database Schema
+--
+-- HISTORICAL REFERENCE ONLY (GL-12). migrations/ is the authoritative schema
+-- source from this point forward. This file is not applied directly and is
+-- not updated for future schema changes -- the initial migration
+-- (migrations/1796187300000_initial-schema.cjs) mirrors this file verbatim
+-- as the migration baseline. See README.md "Schema migrations".
 
 -- Discoveries from all sources
 CREATE TABLE IF NOT EXISTS discoveries (

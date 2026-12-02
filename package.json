@@ -28,7 +28,10 @@
     "alerts:weekly": "tsx -e \"import dotenv from 'dotenv'; dotenv.config(); import { AlertOrchestrator } from './src/notifiers/AlertOrchestrator.js'; const a = new AlertOrchestrator(); await a.sendWeeklyReport(); import { closePool } from './src/database/pool.js'; await closePool();\"",
     "deep-analysis": "tsx src/scripts/run-deep-analysis.ts",
     "deep-analysis:id": "tsx src/scripts/run-deep-analysis.ts --id",
-    "seed:demo": "tsx src/scripts/seed-demo.ts"
+    "seed:demo": "tsx src/scripts/seed-demo.ts",
+    "db:migrate": "node-pg-migrate up",
+    "db:migrate:down": "node-pg-migrate down",
+    "db:migrate:create": "node-pg-migrate create"
   },
   "dependencies": {
     "@octokit/rest": "^22.0.1",
@@ -57,6 +60,7 @@
     "@types/ws": "^8.18.1",
     "eslint": "^9.15.0",
     "eslint-config-prettier": "^9.1.0",
+    "node-pg-migrate": "^9.0.0",
     "prettier": "^3.3.3",
     "supertest": "^7.3.2",
     "tsx": "^4.21.0",

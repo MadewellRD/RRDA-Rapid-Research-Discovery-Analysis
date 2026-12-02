@@ -145,8 +145,8 @@ npm ci
 cd dashboard && npm ci && cd ..
 npm run build
 
-# Apply the database schema
-psql $DATABASE_URL -f src/database/schema.sql
+# Apply database migrations (authoritative schema source; see Schema migrations below)
+npm run db:migrate
 ```
 
 Start each process in a separate terminal (or use a process manager):
@@ -405,7 +405,9 @@ src/
     RDACore.ts               LLM assessment, scoring, discovery persistence
   database/
     pool.ts                  Shared PG connection pool
-    schema.sql               All table definitions, indexes, and config seeds
+    schema.sql               Historical schema reference (superseded by migrations/ -- GL-12)
+migrations/
+  *.cjs                      node-pg-migrate migration files -- authoritative schema source
   llm/
     client.ts                LLM client factory — OpenAI or local BitNet
   notifiers/
@@ -474,13 +476,17 @@ Two systemd services are expected: one for the API process and one for the sched
 
 ### Schema migrations
 
-The schema uses `CREATE TABLE IF NOT EXISTS` and `INSERT ... ON CONFLICT DO NOTHING` throughout — it is safe to re-apply against an existing database. When upgrading an existing installation, run:
+Schema changes are managed with [node-pg-migrate](https://github.com/salsita/node-pg-migrate). Migration files in `migrations/` are the authority over schema state; `src/database/schema.sql` is kept only as a historical reference for the pre-migration schema and is not updated going forward.
 
 ```bash
-psql $DATABASE_URL -f src/database/schema.sql
+npm run db:migrate         # apply all pending migrations
+npm run db:migrate:down    # roll back the most recent migration
+npm run db:migrate:create <name>  # scaffold a new migration file
 ```
 
-New tables and config keys will be added; existing data is not touched.
+`db:migrate` reads the connection string from `DATABASE_URL` (or the discrete `PG*` vars, same as the app itself). The initial migration mirrors the historical `schema.sql` verbatim, so an existing installation migrating onto this tooling for the first time can mark that migration as already applied rather than re-running it — see node-pg-migrate's docs on seeding the `pgmigrations` table manually if you are migrating an already-provisioned database.
+
+New schema changes from this point forward go in a new migration file (`npm run db:migrate:create <name>`), never as an edit to `schema.sql`.
 
 ### pgvector (optional)
 
