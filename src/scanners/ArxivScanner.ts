@@ -1,3 +1,4 @@
+import { XMLParser } from 'fast-xml-parser';
 import logger from '../logger.js';
 import { Discovery } from '../types/index.js';
 
@@ -17,8 +18,21 @@ export interface ArxivScanConfig {
   maxResults?: number;
 }
 
+/** Normalizes a fast-xml-parser field that may be absent, a single object, or an array. */
+function toArray<T>(value: T | T[] | undefined | null): T[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
 export class ArxivScanner {
-  private baseUrl = 'http://export.arxiv.org/api/query';
+  // GL-10: export.arxiv.org must be reached over HTTPS.
+  private baseUrl = 'https://export.arxiv.org/api/query';
+
+  private xmlParser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: '@_',
+    trimValues: true,
+  });
 
   constructor() {
     logger.info('📚 ArXiv Scanner initialized');
@@ -59,7 +73,6 @@ export class ArxivScanner {
         logger.info(`   ✅ Keyword "${keyword}": ${entries.length} papers`);
 
         await this.sleep(3000);
-
       } catch (error: any) {
         logger.error(`   ❌ Error searching "${keyword}":`, error.message);
       }
@@ -107,7 +120,6 @@ export class ArxivScanner {
         logger.info(`   ✅ Category "${category}": ${entries.length} papers`);
 
         await this.sleep(3000);
-
       } catch (error: any) {
         logger.error(`   ❌ Error scanning "${category}":`, error.message);
       }
@@ -117,63 +129,51 @@ export class ArxivScanner {
     return discoveries;
   }
 
+  /**
+   * Parses an ArXiv Atom feed response into ArxivEntry[] using fast-xml-parser
+   * (GL-10). Regex-based tag extraction is gone: a multi-line <summary>, an
+   * attribute-bearing tag, or an unexpected namespace prefix no longer risks
+   * a silent parse miss the way hand-rolled regexes did.
+   */
   private parseArxivXML(xmlText: string): ArxivEntry[] {
-    const entries: ArxivEntry[] = [];
+    const parsed = this.xmlParser.parse(xmlText);
+    const feed = parsed?.feed;
+    if (!feed) return [];
 
-    const entryMatches = xmlText.match(/<entry>[\s\S]*?<\/entry>/g) || [];
+    const rawEntries = toArray(feed.entry);
 
-    for (const entryXml of entryMatches) {
-      try {
-        const entry: ArxivEntry = {
-          id: this.extractTag(entryXml, 'id'),
-          title: this.extractTag(entryXml, 'title').replace(/\s+/g, ' ').trim(),
-          summary: this.extractTag(entryXml, 'summary').replace(/\s+/g, ' ').trim(),
-          authors: this.extractAuthors(entryXml),
-          published: this.extractTag(entryXml, 'published'),
-          updated: this.extractTag(entryXml, 'updated'),
-          link: this.extractLink(entryXml),
-          categories: this.extractCategories(entryXml),
-        };
+    return rawEntries.map((raw: any): ArxivEntry => {
+      const authors = toArray(raw.author)
+        .map((author: any) => (typeof author === 'string' ? author : (author?.name ?? '')))
+        .filter(Boolean);
 
-        entries.push(entry);
-      } catch (error) {
-        continue;
-      }
-    }
+      const categories = toArray(raw.category)
+        .map((cat: any) => cat?.['@_term'] ?? '')
+        .filter(Boolean);
 
-    return entries;
-  }
+      const links = toArray(raw.link);
+      const pdfLink = links.find((l: any) => l?.['@_title'] === 'pdf');
+      const entryId = typeof raw.id === 'string' ? raw.id : String(raw.id ?? '');
+      const link = pdfLink?.['@_href'] ?? entryId;
 
-  private extractTag(xml: string, tag: string): string {
-    const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
-    return match ? match[1] : '';
-  }
-
-  private extractAuthors(xml: string): string[] {
-    const authorMatches = xml.match(/<author>[\s\S]*?<\/author>/g) || [];
-    return authorMatches.map(author => {
-      const name = this.extractTag(author, 'name');
-      return name;
+      return {
+        id: entryId,
+        title: this.cleanWhitespace(String(raw.title ?? '')),
+        summary: this.cleanWhitespace(String(raw.summary ?? '')),
+        authors,
+        published: String(raw.published ?? ''),
+        updated: String(raw.updated ?? ''),
+        link,
+        categories,
+      };
     });
   }
 
-  private extractLink(xml: string): string {
-    const match = xml.match(/<link[^>]*href="([^"]*)"[^>]*title="pdf"/);
-    if (match) return match[1];
-    
-    const altMatch = xml.match(/<id>([^<]*)<\/id>/);
-    return altMatch ? altMatch[1] : '';
-  }
-
-  private extractCategories(xml: string): string[] {
-    const catMatches = xml.match(/<category[^>]*term="([^"]*)"/g) || [];
-    return catMatches.map(cat => {
-      const match = cat.match(/term="([^"]*)"/);
-      return match ? match[1] : '';
-    }).filter(Boolean);
+  private cleanWhitespace(text: string): string {
+    return text.replace(/\s+/g, ' ').trim();
   }
 
   private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }
