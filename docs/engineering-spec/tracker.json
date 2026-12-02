@@ -97,7 +97,7 @@
       "id": "GL-06",
       "title": "Fix docker-compose depends_on health conditions",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "SHIP",
       "gaps": [6],
       "branch": "gl/gl-06-compose-health",
