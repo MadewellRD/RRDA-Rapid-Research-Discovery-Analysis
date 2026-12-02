@@ -248,7 +248,7 @@
       "id": "GL-15",
       "title": "Fix RepoCloner path, event loop blocking, and cross-platform du",
       "sprint": 3,
-      "status": "pending",
+      "status": "done",
       "severity": "SHIP",
       "gaps": [19, 20, 21],
       "branch": "gl/gl-15-repocloner",

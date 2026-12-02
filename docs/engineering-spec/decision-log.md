@@ -227,3 +227,29 @@ PR #34 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pu
 **Reversibility.** Reversible. Prior single-stage Dockerfile is recoverable from git history (`Dockerfile.bak` also retained locally, untracked).
 
 **Owner and review trigger.** Owner: Will (PM Desk ratification, Tier 1 autonomous execution). Review trigger: any future change to the scheduler's startup model (e.g. introducing a process supervisor to run API and scheduler in one container) should revisit this Dockerfile's CMD/override documentation.
+
+
+## DEC-20261202-007
+
+**RRDA component and decision statement.** `src/analyzers/RepoCloner.ts`: change the default clone directory from a hardcoded Linux-only path, replace the blocking `execSync` git clone with a non-blocking async call, and replace the `du -sm` shell-out with a cross-platform directory-size walk, as of commit `c1f1928` on branch `gl/gl-15-repocloner`.
+
+**Tier and tolerance basis.** Tier 1. Reversible (single file, prior behavior restorable from `RepoCloner.ts.bak` or git history), no precedent, budget, personnel, security, or compliance dimension. Consistent with GL-14's classification.
+
+**Framework basis.** DevOps/SRE change management (rollback-first bias: non-breaking refactor, prior behavior preserved via override, change verified against a real clone-to-DB-write-to-cleanup path before merge). PMBOK 7 Project Work performance domain (defect remediation tailored to RRDA's release cadence).
+
+**Ground truth queried.** `src/analyzers/RepoCloner.ts` (full, before and after), `src/analyzers/DeepAnalysisPipeline.ts` (full, both halves, to identify the exact `discoveries`/`deep_analyses` columns and control flow the verification needed), `src/scripts/run-deep-analysis.ts` (CLI entrypoint), `src/scripts/seed-demo.ts` (checked and rejected as a verification fixture: its three seeded rows point to fake URLs), `src/analyzers/CompetitiveReport.ts` (to understand the OpenAI SDK's eager-construction-time key validation versus its own internal graceful-fallback catch). As-of commit `c1f1928`.
+
+**Action taken.**
+1. Default `CLONES_DIRECTORY` changed from `/opt/PROMETHEUS/rda/clones` (Linux-only, assumes a path that does not exist on this or most dev machines) to `./clones` (relative, cross-platform; still overridable via env var, unchanged).
+2. The `git clone` call, previously a blocking `execSync` invocation that stalls Node's event loop for the duration of the clone, replaced with `await execAsync(...)` via `util.promisify(exec)`.
+3. `getDirSizeMB`'s `du -sm` shell-out, which does not exist on Windows and is a second blocking call, replaced with a new private `getDirSizeBytes(dirPath)`: a recursive `fs.readdirSync(..., {withFileTypes:true})` + `fs.statSync` walk, summing file bytes directly, skipping symlinks, tolerating files removed mid-walk.
+
+**Verification.** Ran the real `run-deep-analysis.ts` CLI (`npm run deep-analysis:id -- 1`) against a known small public repo (`octocat/Hello-World`) end to end: clone succeeded via the new async path into `./clones`, directory size computed via the new cross-platform walk, code/architecture analysis ran, AI report generation hit its existing graceful OpenAI-fallback path (expected: no real `OPENAI_API_KEY` in this environment; confirmed this is the pipeline's intended fallback behavior, not a regression), DB write and cleanup completed. Two environment gaps were worked around for verification only, neither touching production code or the real schema:
+- The target postgres service lacks the pgvector extension required by the real migration (`type "vector" does not exist`), a pre-existing gap unrelated to GL-15. Verified instead against a minimal scratch schema (`discoveries`, `deep_analyses` only, matching the real migration's column set for just those two tables) applied via raw SQL through `psql`.
+- The OpenAI SDK throws eagerly at construction if `OPENAI_API_KEY` is empty, before `RepoCloner`'s own logic runs. Supplied a syntactically valid but fake key (`sk-dummy-not-real-for-gl15-verify`) so construction succeeds and the real 401 is caught by `CompetitiveReportGenerator.generate()`'s own existing fallback, exercising it honestly rather than skipping verification.
+
+**Action.** PR #35 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pull/35`), squash-merged, branch deleted, fast-forwarding `main` from `3582052` to `533a39e`. CI: Frontend pass (39s), Backend pass (1m13s, after a diagnosed benign slow `Post Run actions/checkout@v4` teardown step, confirmed via per-step job inspection before concluding it was not a hang).
+
+**Reversibility.** Reversible. Prior behavior recoverable from `src/analyzers/RepoCloner.ts.bak` or git history at `3582052`.
+
+**Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if a deployment environment requires the old absolute `/opt/PROMETHEUS/rda/clones` path, or if pgvector is added to the docker-compose postgres image and the real migration path should be re-verified end to end without the scratch-schema workaround.
