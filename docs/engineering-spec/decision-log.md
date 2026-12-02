@@ -305,3 +305,25 @@ Other methods (`checkRateLimit`, `getRepoDetails`, `getReadme`, `getLanguages`) 
 **Reversibility.** Reversible. Prior throwing behavior recoverable from git history at `52669ef`.
 
 **Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if a future caller needs to distinguish "scanner disabled" from "scanner returned zero results" (e.g. for alerting on persistently-disabled scanners), the `enabled` flag should be exposed via a public getter rather than left private-only.
+
+## DEC-20261202-010
+
+**RRDA component and decision statement.** `src/server/app.ts` (Express server). Add a general (non-admin) rate limiter at 100 req/min per IP, completing GL-11's acceptance gate (GL-36 in Sprint 2 already covered the admin leg at 20 req/min).
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible (single middleware addition, no schema or contract change), scoped to one file, extends an existing pattern (GL-36's admin limiter) rather than introducing a new one. No declared tolerance band is exceeded.
+
+**Framework basis.** DevOps/SRE change management (blast-radius limits: the change is scoped to request-rate governance with no behavioral change to any route handler) plus PMBOK 7 Delivery performance domain (closing a partially-implemented backlog item to its full acceptance criteria).
+
+**Ground truth queried.** Full read of `src/server/app.ts` (407 lines pre-change) confirming GL-36's existing `adminRateLimiter` (20 req/min, `standardHeaders: true`, `legacyHeaders: false`, applied via `app.use('/api/v1/admin', adminRateLimiter)`) was already in place and untouched by this change. `tracker.json`'s GL-11 acceptance text confirmed the remaining scope: non-admin limiter at 100 req/min, `RateLimit-*` headers, 429 on exceed.
+
+**Action.** Added `generalRateLimiter` (100 req/min, same header configuration) registered via `app.use(generalRateLimiter)` immediately after `express.json()`, before any route declaration, with a `skip` predicate excluding `/api/v1/admin/*` paths so admin traffic remains governed solely by the stricter existing limiter.
+
+Caught and corrected a placement defect before merge: the first patch attempt registered `generalRateLimiter` immediately before the admin middleware block, which sits after all non-admin route handlers in file order. Express middleware runs in registration order per request, so a request to `/` was fully handled by its own route handler before ever reaching a limiter registered later in the stack — the first runtime verification pass caught this directly (non-admin responses carried no `RateLimit-*` headers at all). Fixed by moving the registration to immediately after `express.json()`, ahead of every route.
+
+Verified via `npm run build` (tsc, exit 0) and genuine runtime execution of the compiled app (no mocking): `GET /` returned `RateLimit-Limit: 100`, `RateLimit-Remaining: 99`, `RateLimit-Policy: 100;w=60`; `GET /api/v1/admin/config` (no API key) returned `RateLimit-Limit: 20`, `RateLimit-Remaining: 19`; the same admin route hit 25 times returned `429` with `Retry-After: 60` and `RateLimit-Remaining: 0` on the 26th request; a subsequent `GET /` after admin-limiter exhaustion still returned `200` with `RateLimit-Limit: 100`, `RateLimit-Remaining: 98`, confirming the two limiters operate on independent buckets.
+
+Committed as `a3b9fa8` on `gl/gl-11-admin-rate-limiting`, opened as PR #38 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pull/38`), squash-merged, branch deleted, fast-forwarding `main` from `1876f59` to `2d8e18a`. CI: Backend pass (1m7s), Frontend pass (47s).
+
+**Reversibility.** Reversible. Single middleware addition; removable without touching the admin limiter or any route handler.
+
+**Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if non-admin traffic patterns in production show the 100 req/min ceiling is too tight for a legitimate client, revisit the limit with real traffic data rather than guessing a new number.

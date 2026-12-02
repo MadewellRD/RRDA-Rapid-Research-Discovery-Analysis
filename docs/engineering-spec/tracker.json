@@ -178,7 +178,7 @@
       "id": "GL-11",
       "title": "Add rate limiting to admin endpoints",
       "sprint": 4,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [11],
       "branch": "gl/gl-11-rate-limit",
