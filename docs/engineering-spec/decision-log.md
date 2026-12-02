@@ -511,4 +511,22 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Reversibility.** Reversible. Dependency add and mechanical call-site substitution; revert via git revert if a regression surfaces.
 
-**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 5 is now fully closed (GL-18, GL-21, GL-22, GL-33, GL-40 done; GL-27 blocked on the open GL-04 dependency per DEC-20261202-017).
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 5 is now fully closed (GL-18, GL-21, GL-22, GL-33, GL-40 done; GL-27 blocked on the open GL-04 dependency per DEC-20261202-017).
+
+---
+
+## DEC-20261202-020
+
+**RRDA component and decision statement.** `dashboard/index.html`: add the Tabler Icons webfont CDN stylesheet, closing GL-24, as of commit `944b363` on `main`. Opens Sprint 6.
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible (single `<link>` tag, no build-tool or dependency change). Inside Sprint 6 scope baseline; no schedule/scope/risk tolerance band breached.
+
+**Framework basis.** ITIL 4 change enablement (standard classification) for a single-file frontend asset addition; DevOps/SRE change management (rollback-first bias) for choosing a pinned CDN version over `@latest` to keep the build reproducible.
+
+**Ground truth queried.** `dashboard/src/styles.css` (no Tabler import present), `dashboard/index.html` (no stylesheet link present), `dashboard/package.json` (no `@tabler/icons-react` or `@tabler/icons-webfont` dependency), repo-wide search of `dashboard/src/App.tsx` for `ti ti-` class usages (6 distinct icons: `ti-settings`, `ti-refresh`, `ti-player-play`, `ti-lock`, `ti-logout`, `ti-device-floppy`), confirming the code uses CSS-class icon glyphs on `<i>` elements, not the `@tabler/icons-react` component library. `npm run build` (dashboard, exit 0). Live HTTP HEAD and GET against `https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.31.0/dist/tabler-icons.min.css` confirming HTTP 200 and that all 6 required icon classes are present in the fetched stylesheet. GitHub Actions CI on PR #48 (`gh pr checks 48`): Backend pass (1m16s), Frontend pass (48s). All as of 2026-12-02.
+
+**Action.** Added a pinned `<link rel="stylesheet">` to `dashboard/index.html`'s `<head>`, pointing at jsdelivr's `@tabler/icons-webfont@3.31.0`. Branch `gl/gl-24-tabler-icons`, commit `ce501c6`, PR #48, CI green, merged via `gh pr merge 48 --merge --delete-branch`, main advanced `092989f..944b363`, branch deleted.
+
+**Reversibility.** Reversible. Single stylesheet link addition; revert via git revert if a regression surfaces.
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Noted in passing: `dashboard/index.html`'s `<html>` element already carries `lang="en"`, so GL-45 (Sprint 6, same acceptance concern) may already be satisfied -- verify directly when GL-45 is taken up rather than assuming from this note.
