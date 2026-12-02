@@ -196,7 +196,7 @@
       "id": "GL-12",
       "title": "Add DB migration tooling",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [13],
       "branch": "gl/gl-12-migrations",
