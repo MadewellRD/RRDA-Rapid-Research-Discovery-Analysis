@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { CodeAnalysis } from './CodeAnalyzer.js';
 import { ArchitectureAnalysis } from './ArchitectureExtractor.js';
 import { createLLMClient, getDefaultModel, isLocalProvider } from '../llm/client.js';
@@ -62,7 +63,7 @@ Respond in JSON format with: summary, strengths (array), weaknesses (array), mar
       };
 
     } catch (error: any) {
-      console.log(`  ⚠️  AI analysis failed: ${error.message}`);
+      logger.info(`  ⚠️  AI analysis failed: ${error.message}`);
       return {
         summary: `Code analysis of ${title}: ${codeAnalysis.totalLOC} LOC across ${Object.keys(codeAnalysis.languages).length} languages. ${archAnalysis.architecturePattern} architecture.`,
         strengths: archAnalysis.frameworks.map(f => `Uses ${f}`),

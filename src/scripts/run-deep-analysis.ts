@@ -1,3 +1,4 @@
+import logger from '../logger';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -12,22 +13,22 @@ async function main() {
     // Analyze specific discovery
     const id = parseInt(args[1]);
     if (isNaN(id)) {
-      console.error('Usage: --id <discovery_id>');
+      logger.error('Usage: --id <discovery_id>');
       process.exit(1);
     }
     const result = await pipeline.analyze(id);
-    console.log(JSON.stringify(result, null, 2));
+    logger.info(JSON.stringify(result, null, 2));
   } else {
     // Analyze all unprocessed
     const limit = parseInt(args[0]) || 10;
     const results = await pipeline.analyzeUnprocessed(limit);
-    console.log(`\nResults: ${results.filter(r => r.success).length} success, ${results.filter(r => !r.success).length} failed`);
+    logger.info(`\nResults: ${results.filter(r => r.success).length} success, ${results.filter(r => !r.success).length} failed`);
   }
 
   await closePool();
 }
 
 main().catch(err => {
-  console.error('Fatal:', err);
+  logger.error('Fatal:', err);
   process.exit(1);
 });

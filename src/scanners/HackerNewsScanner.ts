@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { Discovery } from '../types/index.js';
 
 interface HNItem {
@@ -38,11 +39,11 @@ export class HackerNewsScanner {
   private algoliaUrl = 'https://hn.algolia.com/api/v1';
 
   constructor() {
-    console.log('📰 Hacker News Scanner initialized');
+    logger.info('📰 Hacker News Scanner initialized');
   }
 
   async scanFrontPage(config: HackerNewsScanConfig = {}): Promise<Discovery[]> {
-    console.log('📰 Scanning Hacker News front page...');
+    logger.info('📰 Scanning Hacker News front page...');
 
     const minScore = config.minScore || 10;
     const discoveries: Discovery[] = [];
@@ -63,17 +64,17 @@ export class HackerNewsScanner {
         }
       }
 
-      console.log(`   ✅ Found ${discoveries.length} front page stories (score >= ${minScore})`);
+      logger.info(`   ✅ Found ${discoveries.length} front page stories (score >= ${minScore})`);
 
     } catch (error: any) {
-      console.error('   ❌ Error scanning front page:', error.message);
+      logger.error('   ❌ Error scanning front page:', error.message);
     }
 
     return discoveries;
   }
 
   async searchByKeywords(keywords: string[], minScore: number = 10): Promise<Discovery[]> {
-    console.log(`🔍 Searching Hacker News for: ${keywords.join(', ')}`);
+    logger.info(`🔍 Searching Hacker News for: ${keywords.join(', ')}`);
 
     const discoveries: Discovery[] = [];
     const seenIds = new Set<string>();
@@ -109,20 +110,20 @@ export class HackerNewsScanner {
           });
         }
 
-        console.log(`   ✅ Keyword "${keyword}": ${data.hits.length} results`);
+        logger.info(`   ✅ Keyword "${keyword}": ${data.hits.length} results`);
         await this.sleep(1000);
 
       } catch (error: any) {
-        console.error(`   ❌ Error searching "${keyword}":`, error.message);
+        logger.error(`   ❌ Error searching "${keyword}":`, error.message);
       }
     }
 
-    console.log(`🔍 Search complete: ${discoveries.length} unique stories found`);
+    logger.info(`🔍 Search complete: ${discoveries.length} unique stories found`);
     return discoveries;
   }
 
   async scanShowHN(minScore: number = 10): Promise<Discovery[]> {
-    console.log('🚀 Scanning "Show HN" posts...');
+    logger.info('🚀 Scanning "Show HN" posts...');
 
     const discoveries: Discovery[] = [];
 
@@ -151,17 +152,17 @@ export class HackerNewsScanner {
         });
       }
 
-      console.log(`   ✅ Found ${discoveries.length} Show HN posts (score >= ${minScore})`);
+      logger.info(`   ✅ Found ${discoveries.length} Show HN posts (score >= ${minScore})`);
 
     } catch (error: any) {
-      console.error('   ❌ Error scanning Show HN:', error.message);
+      logger.error('   ❌ Error scanning Show HN:', error.message);
     }
 
     return discoveries;
   }
 
   async scanTrending(keywords: string[]): Promise<Discovery[]> {
-    console.log('📈 Scanning trending HN topics...');
+    logger.info('📈 Scanning trending HN topics...');
 
     const discoveries: Discovery[] = [];
     const oneDayAgo = Math.floor(Date.now() / 1000) - (24 * 60 * 60);
@@ -193,15 +194,15 @@ export class HackerNewsScanner {
           });
         }
 
-        console.log(`   ✅ Trending "${keyword}": ${data.hits.length} results`);
+        logger.info(`   ✅ Trending "${keyword}": ${data.hits.length} results`);
         await this.sleep(1000);
 
       } catch (error: any) {
-        console.error(`   ❌ Error scanning trending "${keyword}":`, error.message);
+        logger.error(`   ❌ Error scanning trending "${keyword}":`, error.message);
       }
     }
 
-    console.log(`📈 Trending scan complete: ${discoveries.length} stories found`);
+    logger.info(`📈 Trending scan complete: ${discoveries.length} stories found`);
     return discoveries;
   }
 

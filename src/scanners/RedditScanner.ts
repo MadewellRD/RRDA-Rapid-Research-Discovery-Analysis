@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { Discovery } from '../types/index.js';
 
 interface RedditPost {
@@ -32,7 +33,7 @@ export class RedditScanner {
   private baseUrl = 'https://www.reddit.com';
 
   constructor() {
-    console.log('🔴 Reddit Scanner initialized');
+    logger.info('🔴 Reddit Scanner initialized');
   }
 
   async scanSubreddits(config: RedditScanConfig = {}): Promise<Discovery[]> {
@@ -40,7 +41,7 @@ export class RedditScanner {
     const minScore = config.minScore || 10;
     const timeFilter = config.timeFilter || 'day';
 
-    console.log(`🔴 Scanning Reddit: r/${subreddits.join(', r/')}`);
+    logger.info(`🔴 Scanning Reddit: r/${subreddits.join(', r/')}`);
 
     const discoveries: Discovery[] = [];
 
@@ -57,7 +58,7 @@ export class RedditScanner {
         // Check if response is actually JSON
         const contentType = response.headers.get('content-type');
         if (!contentType || !contentType.includes('application/json')) {
-          console.log(`   ⚠️  r/${subreddit}: Reddit returned HTML (rate limited or blocked)`);
+          logger.info(`   ⚠️  r/${subreddit}: Reddit returned HTML (rate limited or blocked)`);
           await this.sleep(5000); // Wait longer before next request
           continue;
         }
@@ -92,22 +93,22 @@ export class RedditScanner {
         }
 
         const count = discoveries.filter(d => d.metadata?.subreddit === subreddit).length;
-        console.log(`   ✅ r/${subreddit}: ${count} posts`);
+        logger.info(`   ✅ r/${subreddit}: ${count} posts`);
 
         await this.sleep(3000); // Longer delay to be polite
 
       } catch (error: any) {
-        console.error(`   ❌ Error scanning r/${subreddit}:`, error.message);
+        logger.error(`   ❌ Error scanning r/${subreddit}:`, error.message);
         await this.sleep(5000);
       }
     }
 
-    console.log(`🔴 Reddit scan complete: ${discoveries.length} posts found`);
+    logger.info(`🔴 Reddit scan complete: ${discoveries.length} posts found`);
     return discoveries;
   }
 
   async searchByKeywords(keywords: string[], minScore: number = 10): Promise<Discovery[]> {
-    console.log(`🔍 Searching Reddit for: ${keywords.join(', ')}`);
+    logger.info(`🔍 Searching Reddit for: ${keywords.join(', ')}`);
 
     const discoveries: Discovery[] = [];
     const seenIds = new Set<string>();
@@ -126,7 +127,7 @@ export class RedditScanner {
 
         const contentType = response.headers.get('content-type');
         if (!contentType || !contentType.includes('application/json')) {
-          console.log(`   ⚠️  Search "${keyword}": Reddit returned HTML (rate limited)`);
+          logger.info(`   ⚠️  Search "${keyword}": Reddit returned HTML (rate limited)`);
           await this.sleep(5000);
           continue;
         }
@@ -162,17 +163,17 @@ export class RedditScanner {
         }
 
         const count = discoveries.filter(d => d.metadata?.matchedKeyword === keyword).length;
-        console.log(`   ✅ Keyword "${keyword}": ${count} results`);
+        logger.info(`   ✅ Keyword "${keyword}": ${count} results`);
 
         await this.sleep(3000);
 
       } catch (error: any) {
-        console.error(`   ❌ Error searching "${keyword}":`, error.message);
+        logger.error(`   ❌ Error searching "${keyword}":`, error.message);
         await this.sleep(5000);
       }
     }
 
-    console.log(`🔍 Search complete: ${discoveries.length} unique posts found`);
+    logger.info(`🔍 Search complete: ${discoveries.length} unique posts found`);
     return discoveries;
   }
 

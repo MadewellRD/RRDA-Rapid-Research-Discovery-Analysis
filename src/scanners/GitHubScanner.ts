@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { Octokit } from '@octokit/rest';
 import { Discovery } from '../types/index.js';
 
@@ -33,7 +34,7 @@ export class GitHubScanner {
 
     if (this.accounts.length === 0) {
       this.enabled = false;
-      console.warn(
+      logger.warn(
         '⚠️  GitHubScanner disabled: no GitHub tokens configured. ' +
         'Set GITHUB_TOKEN_1 (and GITHUB_USERNAME_1) in your environment to enable GitHub scanning.'
       );
@@ -49,7 +50,7 @@ export class GitHubScanner {
       auth: this.accounts[0].token,
     });
 
-    console.log(`🐙 GitHub Scanner initialized with ${this.accounts.length} account(s)`);
+    logger.info(`🐙 GitHub Scanner initialized with ${this.accounts.length} account(s)`);
   }
 
   /**
@@ -63,7 +64,7 @@ export class GitHubScanner {
       auth: account.token,
     });
     
-    console.log(`🔄 Rotated to GitHub account: ${account.username}`);
+    logger.info(`🔄 Rotated to GitHub account: ${account.username}`);
   }
 
   /**
@@ -83,7 +84,7 @@ export class GitHubScanner {
         reset: new Date(data.rate.reset * 1000),
       };
     } catch (error) {
-      console.error('Rate limit check failed:', error);
+      logger.error(`Rate limit check failed: ${error}`);
       throw error;
     }
   }
@@ -93,11 +94,11 @@ export class GitHubScanner {
    */
   async scanTrending(config: GitHubScanConfig['trending'] = {}): Promise<Discovery[]> {
     if (!this.enabled) {
-      console.warn('⚠️  GitHubScanner.scanTrending skipped: no GitHub tokens configured.');
+      logger.warn('⚠️  GitHubScanner.scanTrending skipped: no GitHub tokens configured.');
       return [];
     }
 
-    console.log('📊 Scanning GitHub trending repositories...');
+    logger.info('📊 Scanning GitHub trending repositories...');
 
     const discoveries: Discovery[] = [];
     const languages = config.languages || ['typescript', 'python', 'javascript', 'rust', 'go'];
@@ -148,22 +149,22 @@ export class GitHubScanner {
           });
         }
 
-        console.log(`   ✅ Found ${data.items.length} trending ${language} repos`);
+        logger.info(`   ✅ Found ${data.items.length} trending ${language} repos`);
 
         // Small delay to be polite
         await this.sleep(1000);
 
       } catch (error: any) {
         if (error.status === 403) {
-          console.log('   ⚠️  Rate limit hit, rotating account...');
+          logger.info('   ⚠️  Rate limit hit, rotating account...');
           this.rotateAccount();
         } else {
-          console.error(`   ❌ Error scanning ${language}:`, error.message);
+          logger.error(`   ❌ Error scanning ${language}:`, error.message);
         }
       }
     }
 
-    console.log(`📊 Trending scan complete: ${discoveries.length} repositories found`);
+    logger.info(`📊 Trending scan complete: ${discoveries.length} repositories found`);
     return discoveries;
   }
 
@@ -172,11 +173,11 @@ export class GitHubScanner {
    */
   async searchByKeywords(keywords: string[], minStars: number = 10): Promise<Discovery[]> {
     if (!this.enabled) {
-      console.warn('⚠️  GitHubScanner.searchByKeywords skipped: no GitHub tokens configured.');
+      logger.warn('⚠️  GitHubScanner.searchByKeywords skipped: no GitHub tokens configured.');
       return [];
     }
 
-    console.log(`🔍 Searching GitHub for keywords: ${keywords.join(', ')}`);
+    logger.info(`🔍 Searching GitHub for keywords: ${keywords.join(', ')}`);
 
     const discoveries: Discovery[] = [];
     const seenRepos = new Set<string>();
@@ -223,22 +224,22 @@ export class GitHubScanner {
           });
         }
 
-        console.log(`   ✅ Keyword "${keyword}": ${data.items.length} results`);
+        logger.info(`   ✅ Keyword "${keyword}": ${data.items.length} results`);
 
         await this.sleep(2000); // Be polite with rate limits
 
       } catch (error: any) {
         if (error.status === 403) {
-          console.log('   ⚠️  Rate limit hit, rotating account...');
+          logger.info('   ⚠️  Rate limit hit, rotating account...');
           this.rotateAccount();
           await this.sleep(5000);
         } else {
-          console.error(`   ❌ Error searching "${keyword}":`, error.message);
+          logger.error(`   ❌ Error searching "${keyword}":`, error.message);
         }
       }
     }
 
-    console.log(`🔍 Search complete: ${discoveries.length} unique repositories found`);
+    logger.info(`🔍 Search complete: ${discoveries.length} unique repositories found`);
     return discoveries;
   }
 
@@ -254,7 +255,7 @@ export class GitHubScanner {
 
       return data;
     } catch (error: any) {
-      console.error(`❌ Error fetching ${owner}/${repo}:`, error.message);
+      logger.error(`❌ Error fetching ${owner}/${repo}:`, error.message);
       throw error;
     }
   }

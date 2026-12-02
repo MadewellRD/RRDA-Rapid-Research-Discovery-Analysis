@@ -1,3 +1,4 @@
+import logger from '../logger';
 /**
  * Innovation Scheduler
  * 
@@ -109,40 +110,40 @@ class InnovationScheduler {
   }
 
   async start() {
-    console.log('\n' + '='.repeat(70));
-    console.log('  RRDA — Rapid Research Development Analysis');
-    console.log('  Continuous intelligence and proposal generation');
-    console.log('='.repeat(70));
-    console.log('');
-    console.log('INTELLIGENCE SOURCES (4):');
-    console.log('   1. GitHub Trending       every 15 min');
-    console.log('   2. Hacker News           every hour');
-    console.log('   3. Reddit                every 6 hours');
-    console.log('   4. ArXiv                 daily midnight PT');
-    console.log('');
-    console.log('INNOVATION AGENT:');
-    console.log('   Cycle: every 20 minutes');
-    console.log('   Mode: autonomous proposal synthesis');
-    console.log(`   Creative model: ${process.env.INNOVATION_CREATIVE_MODEL || 'gpt-4o'}`);
-    console.log('='.repeat(70));
+    logger.info('\n' + '='.repeat(70));
+    logger.info('  RRDA — Rapid Research Development Analysis');
+    logger.info('  Continuous intelligence and proposal generation');
+    logger.info('='.repeat(70));
+    logger.info('');
+    logger.info('INTELLIGENCE SOURCES (4):');
+    logger.info('   1. GitHub Trending       every 15 min');
+    logger.info('   2. Hacker News           every hour');
+    logger.info('   3. Reddit                every 6 hours');
+    logger.info('   4. ArXiv                 daily midnight PT');
+    logger.info('');
+    logger.info('INNOVATION AGENT:');
+    logger.info('   Cycle: every 20 minutes');
+    logger.info('   Mode: autonomous proposal synthesis');
+    logger.info(`   Creative model: ${process.env.INNOVATION_CREATIVE_MODEL || 'gpt-4o'}`);
+    logger.info('='.repeat(70));
 
     // Verify database
     try {
       const pool = getPool();
       const res = await pool.query('SELECT COUNT(*) FROM discoveries');
-      console.log(`\nDatabase: ${res.rows[0].count} existing discoveries`);
-      console.log('Schema managed by migrations (see migrations/) -- GL-13');
+      logger.info(`\nDatabase: ${res.rows[0].count} existing discoveries`);
+      logger.info('Schema managed by migrations (see migrations/) -- GL-13');
     } catch (err: any) {
-      console.error('Database connection failed:', err.message);
+      logger.error('Database connection failed:', err.message);
       process.exit(1);
     }
 
     // ── Run initial intelligence scan ───────────────────────────
-    console.log('\nRunning initial intelligence scan...\n');
+    logger.info('\nRunning initial intelligence scan...\n');
     await this.runAllScans();
 
     // ── Run first innovation cycle ──────────────────────────────
-    console.log('\nRunning first innovation cycle...\n');
+    logger.info('\nRunning first innovation cycle...\n');
     await this.runInnovationCycle();
 
     // ── Scanner schedules ───────────────────────────────────────
@@ -157,17 +158,17 @@ class InnovationScheduler {
 
     // ── Alert schedules ─────────────────────────────────────────
     this.cronTasks.push(cron.schedule('0 8 * * *', async () => {
-      console.log('\n[SCHEDULED] Sending daily digest...');
-      await this.alerts.sendDailyDigest().catch(e => console.error('Daily digest failed:', e.message));
+      logger.info('\n[SCHEDULED] Sending daily digest...');
+      await this.alerts.sendDailyDigest().catch(e => logger.error('Daily digest failed:', e.message));
     }, { timezone: TIMEZONE }));
 
     this.cronTasks.push(cron.schedule('0 9 * * 1', async () => {
-      console.log('\n[SCHEDULED] Sending weekly report...');
-      await this.alerts.sendWeeklyReport().catch(e => console.error('Weekly report failed:', e.message));
+      logger.info('\n[SCHEDULED] Sending weekly report...');
+      await this.alerts.sendWeeklyReport().catch(e => logger.error('Weekly report failed:', e.message));
     }, { timezone: TIMEZONE }));
 
-    console.log('\nRRDA scheduler is live');
-    console.log('4 intelligence sources | Innovation Agent every 20 min\n');
+    logger.info('\nRRDA scheduler is live');
+    logger.info('4 intelligence sources | Innovation Agent every 20 min\n');
   }
 
   // ─── Innovation Cycle ─────────────────────────────────────────
@@ -180,7 +181,7 @@ class InnovationScheduler {
         this.stats.projectsProposed++;
       }
     } catch (err: any) {
-      console.error(`Innovation cycle failed: ${err.message}`);
+      logger.error(`Innovation cycle failed: ${err.message}`);
       this.stats.errors++;
     }
   }
@@ -189,15 +190,15 @@ class InnovationScheduler {
 
   private async safeScan(name: string, fn: () => Promise<void>) {
     if (this.running.has(name)) {
-      console.log(`\n[SCAN] ${name} still running — skipping overlap`);
+      logger.info(`\n[SCAN] ${name} still running — skipping overlap`);
       return;
     }
     this.running.add(name);
-    console.log(`\n[SCAN] ${name} starting...`);
+    logger.info(`\n[SCAN] ${name} starting...`);
     try {
       await fn();
     } catch (err: any) {
-      console.error(`[SCAN] ${name} failed: ${err.message}`);
+      logger.error(`[SCAN] ${name} failed: ${err.message}`);
       this.stats.errors++;
     } finally {
       this.running.delete(name);
@@ -208,7 +209,7 @@ class InnovationScheduler {
     // Pre-filter: only assess domain-relevant discoveries
     const relevant = discoveries.filter(d => isRelevant(d));
     const filtered = discoveries.length - relevant.length;
-    if (filtered > 0) console.log(`   Filtered: ${filtered}/${discoveries.length} off-topic, ${relevant.length} relevant`);
+    if (filtered > 0) logger.info(`   Filtered: ${filtered}/${discoveries.length} off-topic, ${relevant.length} relevant`);
 
     for (const discovery of relevant) {
       try {
@@ -230,7 +231,7 @@ class InnovationScheduler {
         // Rate limit between AI calls
         await new Promise(r => setTimeout(r, 1500));
       } catch (err: any) {
-        console.error(`   Pipeline error "${discovery.title}": ${err.message}`);
+        logger.error(`   Pipeline error "${discovery.title}": ${err.message}`);
       }
     }
   }
@@ -251,7 +252,7 @@ class InnovationScheduler {
       languages: ['typescript', 'javascript', 'python'],
       since: 'daily',
     });
-    console.log(`   GitHub: ${trending.length} repos`);
+    logger.info(`   GitHub: ${trending.length} repos`);
     await this.processDiscoveries(trending, 'github_trending');
   }
 
@@ -259,7 +260,7 @@ class InnovationScheduler {
     const frontPage = await this.hn.scanFrontPage({ minScore: 100 });
     const showHN = await this.hn.scanShowHN(20);
     const all = [...frontPage, ...showHN];
-    console.log(`   HN: ${all.length} stories`);
+    logger.info(`   HN: ${all.length} stories`);
     await this.processDiscoveries(all, 'hackernews');
   }
 
@@ -268,7 +269,7 @@ class InnovationScheduler {
       subreddits: ['programming', 'machinelearning', 'devops', 'webdev', 'LocalLLaMA', 'artificial', 'learnprogramming', 'softwaredevelopment'],
       minScore: 150,
     });
-    console.log(`   Reddit: ${posts.length} posts`);
+    logger.info(`   Reddit: ${posts.length} posts`);
     await this.processDiscoveries(posts, 'reddit');
   }
 
@@ -277,22 +278,22 @@ class InnovationScheduler {
       categories: ['cs.AI', 'cs.LG', 'cs.SE', 'cs.CL'],
       maxResults: 20,
     });
-    console.log(`   ArXiv: ${papers.length} papers`);
+    logger.info(`   ArXiv: ${papers.length} papers`);
     await this.processDiscoveries(papers, 'arxiv');
   }
 
   // ─── Lifecycle ────────────────────────────────────────────────
 
   async shutdown() {
-    console.log('\nShutting down RRDA scheduler...');
-    console.log(`   Stats: ${this.stats.totalDiscoveries} discoveries, ${this.stats.innovationCycles} cycles, ${this.stats.projectsProposed} proposals, ${this.stats.errors} errors`);
+    logger.info('\nShutting down RRDA scheduler...');
+    logger.info(`   Stats: ${this.stats.totalDiscoveries} discoveries, ${this.stats.innovationCycles} cycles, ${this.stats.projectsProposed} proposals, ${this.stats.errors} errors`);
     // Stop all cron schedules
     for (const task of this.cronTasks) {
       task.stop();
     }
     this.cronTasks = [];
     await closePool();
-    console.log('Shutdown complete');
+    logger.info('Shutdown complete');
   }
 }
 
@@ -315,6 +316,6 @@ async function main() {
 }
 
 main().catch(err => {
-  console.error('Fatal error:', err);
+  logger.error('Fatal error:', err);
   process.exit(1);
 });

@@ -1,3 +1,4 @@
+import logger from '../logger';
 import dotenv from 'dotenv';
 import { closePool, getPool } from '../database/pool.js';
 
@@ -103,12 +104,12 @@ async function main() {
     ]
   );
 
-  console.log('Demo data seeded.');
+  logger.info('Demo data seeded.');
   await closePool();
 }
 
 main().catch(async (error) => {
-  console.error('Seed failed:', error);
+  logger.error('Seed failed:', error);
   await closePool();
   process.exit(1);
 });

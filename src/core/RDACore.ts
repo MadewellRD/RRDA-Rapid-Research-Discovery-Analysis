@@ -1,3 +1,4 @@
+import logger from '../logger';
 import dotenv from 'dotenv';
 import { Pool } from 'pg';
 import { GitHubScanner } from '../scanners/GitHubScanner.js';
@@ -23,11 +24,11 @@ export class RDACore {
     // GitHub scanner
     this.githubScanner = new GitHubScanner();
 
-    console.log('🤖 RRDA Core initialized');
+    logger.info('🤖 RRDA Core initialized');
   }
 
   async assessIntelligence(discovery: Discovery): Promise<IntelligenceLevel> {
-    console.log(`🔍 Assessing: ${discovery.title}`);
+    logger.info(`🔍 Assessing: ${discovery.title}`);
 
     // Cap metadata size to prevent token exhaustion / prompt injection
     const metadataStr = JSON.stringify(discovery.metadata || {});
@@ -83,11 +84,11 @@ Respond with valid JSON (no markdown):
     content = this.cleanJsonResponse(content);
 
     if (isLocalProvider()) {
-      console.log(`   💰 Local inference (free)`);
+      logger.info(`   💰 Local inference (free)`);
     } else {
       const tokens = completion.usage?.total_tokens || 0;
       const cost = (tokens * 0.00000015).toFixed(6);
-      console.log(`   💰 Assessment cost: $${cost}`);
+      logger.info(`   💰 Assessment cost: $${cost}`);
     }
 
     return JSON.parse(content);
@@ -135,8 +136,8 @@ Respond with valid JSON (no markdown):
   }
 
   async performFullScan(): Promise<void> {
-    console.log('🚀 RDA Full Scan Starting...');
-    console.log('='.repeat(60));
+    logger.info('🚀 RDA Full Scan Starting...');
+    logger.info('='.repeat(60));
 
     const keywords = [
       'autonomous development',
@@ -147,23 +148,23 @@ Respond with valid JSON (no markdown):
     ];
 
     const discoveries = await this.githubScanner.searchByKeywords(keywords, 100);
-    console.log(`\n📊 Found ${discoveries.length} repositories to analyze\n`);
+    logger.info(`\n📊 Found ${discoveries.length} repositories to analyze\n`);
 
     let criticalCount = 0;
     let highCount = 0;
 
     for (let i = 0; i < discoveries.length; i++) {
       const discovery = discoveries[i];
-      console.log(`\n[${i + 1}/${discoveries.length}] ${discovery.title}`);
+      logger.info(`\n[${i + 1}/${discoveries.length}] ${discovery.title}`);
 
       try {
         const assessment = await this.assessIntelligence(discovery);
         const discoveryId = await this.storeDiscovery(discovery, assessment);
 
-        console.log(`   📊 Level: ${assessment.level}`);
-        console.log(`   ⚠️  Threat: ${assessment.threatScore}/10`);
-        console.log(`   💡 Opportunity: ${assessment.opportunityScore}/10`);
-        console.log(`   💾 Stored as ID: ${discoveryId}`);
+        logger.info(`   📊 Level: ${assessment.level}`);
+        logger.info(`   ⚠️  Threat: ${assessment.threatScore}/10`);
+        logger.info(`   💡 Opportunity: ${assessment.opportunityScore}/10`);
+        logger.info(`   💾 Stored as ID: ${discoveryId}`);
 
         if (assessment.level === 'CRITICAL') criticalCount++;
         if (assessment.level === 'HIGH') highCount++;
@@ -171,17 +172,17 @@ Respond with valid JSON (no markdown):
         await this.sleep(2000);
 
       } catch (error: any) {
-        console.error(`   ❌ Error: ${error.message}`);
+        logger.error(`   ❌ Error: ${error.message}`);
       }
     }
 
-    console.log('\n' + '='.repeat(60));
-    console.log('🎯 RRDA Scan Complete!');
-    console.log('='.repeat(60));
-    console.log(`📊 Total Analyzed: ${discoveries.length}`);
-    console.log(`🚨 Critical Threats: ${criticalCount}`);
-    console.log(`⚠️  High Priority: ${highCount}`);
-    console.log('='.repeat(60));
+    logger.info('\n' + '='.repeat(60));
+    logger.info('🎯 RRDA Scan Complete!');
+    logger.info('='.repeat(60));
+    logger.info(`📊 Total Analyzed: ${discoveries.length}`);
+    logger.info(`🚨 Critical Threats: ${criticalCount}`);
+    logger.info(`⚠️  High Priority: ${highCount}`);
+    logger.info('='.repeat(60));
   }
 
   private cleanJsonResponse(content: string): string {

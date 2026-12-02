@@ -1,3 +1,4 @@
+import logger from '../logger';
 import dotenv from 'dotenv';
 import { createApp } from './app.js';
 
@@ -7,5 +8,5 @@ const port = Number.parseInt(process.env.RDA_API_PORT || '4000', 10);
 const app = createApp();
 
 app.listen(port, () => {
-  console.log(`RRDA API listening on http://localhost:${port}`);
+  logger.info(`RRDA API listening on http://localhost:${port}`);
 });

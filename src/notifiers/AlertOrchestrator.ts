@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { SlackNotifier } from './SlackNotifier.js';
 import { EmailNotifier } from './EmailNotifier.js';
 import { ReportGenerator } from './ReportGenerator.js';
@@ -17,7 +18,7 @@ export class AlertOrchestrator {
     this.reports = new ReportGenerator();
     this.pool = getPool();
 
-    console.log('🔔 Alert Orchestrator initialized');
+    logger.info('🔔 Alert Orchestrator initialized');
   }
 
   /**
@@ -42,7 +43,7 @@ export class AlertOrchestrator {
    * Send critical threat alert (immediate)
    */
   private async sendCriticalAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
-    console.log(`🚨 Sending CRITICAL alert for: ${discovery.title}`);
+    logger.info(`🚨 Sending CRITICAL alert for: ${discovery.title}`);
 
     // Send to Slack immediately
     await this.slack.sendCriticalAlert(discovery);
@@ -50,32 +51,32 @@ export class AlertOrchestrator {
     // Send email alert
     await this.email.sendCriticalAlert(discovery, assessment);
 
-    console.log('✅ Critical alerts sent');
+    logger.info('✅ Critical alerts sent');
   }
 
   /**
    * Send high priority alert
    */
   private async sendHighPriorityAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
-    console.log(`⚠️  Sending HIGH priority alert for: ${discovery.title}`);
+    logger.info(`⚠️  Sending HIGH priority alert for: ${discovery.title}`);
 
     // Send to Slack
     await this.slack.sendHighPriorityAlert(discovery, assessment);
 
     // Email is batched in daily digest
-    console.log('✅ High priority alert sent to Slack');
+    logger.info('✅ High priority alert sent to Slack');
   }
 
   /**
    * Send daily digest (scheduled for 6am EST)
    */
   async sendDailyDigest(): Promise<void> {
-    console.log('📊 Generating daily digest...');
+    logger.info('📊 Generating daily digest...');
 
     const stats = await this.reports.generateDailyStats();
 
     if (stats.totalDiscoveries === 0) {
-      console.log('No discoveries today, skipping digest');
+      logger.info('No discoveries today, skipping digest');
       return;
     }
 
@@ -91,14 +92,14 @@ export class AlertOrchestrator {
     await this.email.sendDailyDigest(stats);
 
     await this.logAlert('daily_digest', null, stats);
-    console.log('✅ Daily digest sent');
+    logger.info('✅ Daily digest sent');
   }
 
   /**
    * Send weekly report (scheduled for Monday 9am EST)
    */
   async sendWeeklyReport(): Promise<void> {
-    console.log('📈 Generating weekly report...');
+    logger.info('📈 Generating weekly report...');
 
     const report = await this.reports.generateWeeklyReport();
 
@@ -109,27 +110,27 @@ export class AlertOrchestrator {
     await this.email.sendWeeklyReport(report);
 
     await this.logAlert('weekly_report', null, report);
-    console.log('✅ Weekly report sent');
+    logger.info('✅ Weekly report sent');
   }
 
   /**
    * Test all notification channels
    */
   async testAllChannels(): Promise<void> {
-    console.log('🧪 Testing notification channels...\n');
+    logger.info('🧪 Testing notification channels...\n');
 
     // Test Slack
-    console.log('Testing Slack...');
+    logger.info('Testing Slack...');
     const slackOk = await this.slack.testConnection();
-    console.log(slackOk ? '✅ Slack working' : '❌ Slack failed');
+    logger.info(slackOk ? '✅ Slack working' : '❌ Slack failed');
 
     // Test Email
-    console.log('\nTesting Email...');
+    logger.info('\nTesting Email...');
     const emailOk = await this.email.testConnection();
-    console.log(emailOk ? '✅ Email working' : '❌ Email failed');
+    logger.info(emailOk ? '✅ Email working' : '❌ Email failed');
 
-    console.log('\n' + '='.repeat(50));
-    console.log(slackOk && emailOk ? '✅ All channels operational' : '⚠️  Some channels failed');
+    logger.info('\n' + '='.repeat(50));
+    logger.info(slackOk && emailOk ? '✅ All channels operational' : '⚠️  Some channels failed');
   }
 
   /**
@@ -151,7 +152,7 @@ export class AlertOrchestrator {
         ]
       );
     } catch (error) {
-      console.error('Failed to log alert:', error);
+      logger.error(`Failed to log alert: ${error}`);
     }
   }
 

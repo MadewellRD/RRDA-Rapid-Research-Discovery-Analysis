@@ -1,3 +1,4 @@
+import logger from '../logger';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getPool } from '../database/pool.js';
@@ -66,12 +67,12 @@ export class DeepAnalysisPipeline {
         [discoveryId]
       );
       if (existing.rows.length > 0) {
-        console.log(`  ⏭️  Already analyzed discovery ${discoveryId}`);
+        logger.info(`  ⏭️  Already analyzed discovery ${discoveryId}`);
         return { success: true, discoveryId, durationMs: Date.now() - startTime };
       }
 
-      console.log(`\n🔬 Deep Analysis: ${disc.title}`);
-      console.log(`   URL: ${disc.url}`);
+      logger.info(`\n🔬 Deep Analysis: ${disc.title}`);
+      logger.info(`   URL: ${disc.url}`);
 
       // 2. Clone repository
       const cloneResult = await this.cloner.clone(disc.url);
@@ -81,18 +82,18 @@ export class DeepAnalysisPipeline {
 
       try {
         // 3. Code analysis
-        console.log('  📊 Analyzing code...');
+        logger.info('  📊 Analyzing code...');
         const codeAnalysis = this.codeAnalyzer.analyze(cloneResult.localPath);
 
         // 4. Architecture extraction
-        console.log('  🏗️  Extracting architecture...');
+        logger.info('  🏗️  Extracting architecture...');
         const archAnalysis = this.archExtractor.extract(cloneResult.localPath);
 
         // 5. Read README for context
         const readme = this.readReadme(cloneResult.localPath);
 
         // 6. AI competitive analysis
-        console.log('  🤖 Generating competitive analysis...');
+        logger.info('  🤖 Generating competitive analysis...');
         const report = await this.reportGen.generate(
           disc.title,
           disc.description || '',
@@ -133,8 +134,8 @@ export class DeepAnalysisPipeline {
         ]);
 
         const durationMs = Date.now() - startTime;
-        console.log(`  ✅ Deep analysis complete (${(durationMs / 1000).toFixed(1)}s)`);
-        console.log(`     ${codeAnalysis.totalLOC.toLocaleString()} LOC | ${archAnalysis.frameworks.join(', ')} | ${archAnalysis.architecturePattern}`);
+        logger.info(`  ✅ Deep analysis complete (${(durationMs / 1000).toFixed(1)}s)`);
+        logger.info(`     ${codeAnalysis.totalLOC.toLocaleString()} LOC | ${archAnalysis.frameworks.join(', ')} | ${archAnalysis.architecturePattern}`);
 
         return {
           success: true,
@@ -189,11 +190,11 @@ export class DeepAnalysisPipeline {
     `, [limit]);
 
     if (rows.length === 0) {
-      console.log('  ℹ️  No unprocessed discoveries to analyze');
+      logger.info('  ℹ️  No unprocessed discoveries to analyze');
       return results;
     }
 
-    console.log(`\n🔬 Deep Analysis: ${rows.length} discoveries to process`);
+    logger.info(`\n🔬 Deep Analysis: ${rows.length} discoveries to process`);
 
     for (const row of rows) {
       const result = await this.analyze(row.id);
@@ -209,7 +210,7 @@ export class DeepAnalysisPipeline {
     this.cloner.cleanupStale();
 
     const successful = results.filter(r => r.success).length;
-    console.log(`\n📊 Deep Analysis Summary: ${successful}/${results.length} successful`);
+    logger.info(`\n📊 Deep Analysis Summary: ${successful}/${results.length} successful`);
 
     return results;
   }

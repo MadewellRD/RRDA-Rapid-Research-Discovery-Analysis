@@ -45,6 +45,7 @@
     "nodemailer": "^10.6.2",
     "openai": "^4.20.1",
     "pg": "^8.11.3",
+    "pino": "^9.6.0",
     "ws": "^8.19.0"
   },
   "devDependencies": {
