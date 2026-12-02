@@ -720,7 +720,7 @@
       "status": "done",
       "severity": "MED",
       "gaps": [],
-      "branch": "gl/gl-43-cors-origins",
+      "branch": "gl/gl-43-cors-allowlist",
       "acceptance": [
         "CORS_ORIGINS env var added to .env.example",
         "cors() in app.ts uses origin: process.env.CORS_ORIGINS?.split(',') with no wildcard fallback in production",
