@@ -62,16 +62,16 @@
       "id": "GL-04",
       "title": "Enable pgvector extension and uncomment index",
       "sprint": 7,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [4, 5],
       "branch": "gl/gl-04-pgvector",
       "acceptance": [
-        "schema.sql includes CREATE EXTENSION IF NOT EXISTS vector",
-        "Cosine similarity index on innovation_proposals.embedding uncommented",
-        "docker-compose.yml uses pgvector/pgvector image",
-        "Migration file enables extension before index creation",
-        "InnovationAgent similarity check runs without error against seeded data"
+        "schema.sql includes CREATE EXTENSION IF NOT EXISTS vector -- DONE, already present as comment at schema.sql:220, predates GL-12 policy, no edit needed, merged 6b236c6",
+        "Cosine similarity index on innovation_proposals.embedding uncommented -- DONE via migration (not schema.sql, per GL-12), HNSW not IVFFlat (IVFFlat builds degenerate lists against the empty table every fresh migration leaves it, verified to silently return 0 rows; HNSW verified correct), merged 6b236c6",
+        "docker-compose.yml uses pgvector/pgvector image -- DONE, postgres:16 -> pgvector/pgvector:pg16, merged 6b236c6",
+        "Migration file enables extension before index creation -- DONE, split into 1796187299000_enable-pgvector.cjs (extension, before initial-schema) and 1796270000000_enable-pgvector-index.cjs (index, after initial-schema), merged 6b236c6",
+        "InnovationAgent similarity check runs without error against seeded data -- DONE, verified against throwaway pgvector/pgvector:pg16 container: exact INSERT+similarity-query pattern from InnovationAgent.ts:290-399 runs correctly, merged 6b236c6"
       ],
       "depends_on": ["GL-12"],
       "blocked_on": null
