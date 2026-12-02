@@ -219,7 +219,7 @@ Copy `.env.example` to `.env`. The minimum viable set to get running:
 | `OPENAI_API_KEY` | yes* | Used for discovery scoring, synthesis, and embeddings |
 | `GITHUB_TOKEN_1` | recommended | GitHub PAT — unauthenticated API rate limits are extremely low (60 req/hr) |
 | `GITHUB_TOKEN_2` | optional | Second token for round-robin rotation |
-| `CORS_ORIGIN` | optional | Allowed origin for the dashboard (default: `http://localhost:4173`) |
+| `CORS_ORIGINS` | optional | Comma-separated allowlist of origins for the dashboard (default: `http://localhost:4173`). See the CORS section below. |
 | `LLM_PROVIDER` | optional | `openai` (default) or `bitnet` |
 | `BITNET_BASE_URL` | if bitnet | Base URL for a local OpenAI-compatible inference server |
 | `SLACK_WEBHOOK_URL` | optional | Incoming webhook for CRITICAL alerts and proposal notifications |
@@ -385,7 +385,7 @@ openssl rand -hex 32
 
 ### CORS
 
-The API's CORS policy defaults to `http://localhost:4173`. Override with the `CORS_ORIGIN` environment variable. The previous wildcard fallback (`true`) that reflected any origin has been replaced — the server will reject cross-origin requests from unlisted origins.
+The API's CORS policy is an explicit allowlist read from the comma-separated `CORS_ORIGINS` environment variable (default: `http://localhost:4173` outside production; in production, an unset `CORS_ORIGINS` leaves the allowlist empty, rejecting all cross-origin requests rather than falling back to anything permissive). Each request's `Origin` header is checked against this list — the server will reject cross-origin requests from unlisted origins.
 
 ### SQL injection
 
@@ -475,7 +475,7 @@ Dockerfile                   Multi-stage build for the API
 The compose stack is self-contained. For production:
 
 1. Set all required environment variables in `.env` or your secrets manager.
-2. Set `CORS_ORIGIN` to your actual dashboard domain.
+2. Set `CORS_ORIGINS` to your actual dashboard domain(s), comma-separated if more than one.
 3. Set `NODE_ENV=production`.
 4. Replace the default Postgres credentials in `docker-compose.yml` with strong values.
 5. Mount a volume for `CLONES_DIRECTORY` if you want clone storage to survive container restarts.

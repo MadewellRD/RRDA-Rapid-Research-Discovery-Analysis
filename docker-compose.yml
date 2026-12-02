@@ -21,7 +21,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://rda_user:rda_password@postgres:5432/rda_intelligence}
       RDA_API_PORT: ${RDA_API_PORT:-4000}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4173}
       API_KEY: ${API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
