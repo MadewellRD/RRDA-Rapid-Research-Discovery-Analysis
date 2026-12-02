@@ -12,7 +12,6 @@ export interface Discovery {
   forks?: number;
   upvotes?: number;
   comments?: number;
-  discoveredAt?: Date;
   discovered_at?: Date;
   status?: string;
   metadata?: any;
