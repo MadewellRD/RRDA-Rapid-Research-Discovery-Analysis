@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type View = 'overview' | 'intelligence' | 'reports' | 'proposals' | 'operations' | 'config';
+export type View = 'overview' | 'intelligence' | 'reports' | 'proposals' | 'operations' | 'config';
 
 type Stats = {
   totalDiscoveries: number;
@@ -161,7 +161,7 @@ const NAV: { id: View; label: string; icon: string }[] = [
   { id: 'operations',    label: 'Operations',     icon: 'ti-player-play' },
 ];
 
-function Sidebar({
+export function Sidebar({
   view,
   setView,
   apiConnected,
@@ -357,7 +357,7 @@ function OverviewView({ apiKey }: { apiKey: string }) {
 
 // ─── Intelligence view ────────────────────────────────────────────────────────
 
-function IntelligenceView({ apiKey: _apiKey }: { apiKey: string }) {
+export function IntelligenceView({ apiKey: _apiKey }: { apiKey: string }) {
   const [discoveries, setDiscoveries] = useState<Discovery[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -731,7 +731,7 @@ const CONFIG_GROUPS: { label: string; icon: string; keys: string[] }[] = [
   },
 ];
 
-function ConfigurationView({
+export function ConfigurationView({
   apiKey,
   setApiKey,
   clearApiKey,
