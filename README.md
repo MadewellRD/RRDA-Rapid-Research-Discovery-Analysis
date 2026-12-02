@@ -223,12 +223,28 @@ Copy `.env.example` to `.env`. The minimum viable set to get running:
 | `LLM_PROVIDER` | optional | `openai` (default) or `bitnet` |
 | `BITNET_BASE_URL` | if bitnet | Base URL for a local OpenAI-compatible inference server |
 | `SLACK_WEBHOOK_URL` | optional | Incoming webhook for CRITICAL alerts and proposal notifications |
-| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASSWORD` | optional | Email alert delivery |
+| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASSWORD` | optional | Email alert delivery. See [SMTP configuration](#smtp-configuration) below for `SMTP_SECURE` and TLS behavior. |
 | `ALERT_EMAIL` | optional | Recipient for email digests |
 
 \* DATABASE_URL can be omitted if discrete PGHOST / PGPORT / PGUSER / PGPASSWORD / PGDATABASE vars are set instead -- pool.ts falls back to them when DATABASE_URL is unset. A single connection string is preferred; the discrete vars exist for environments (some managed-Postgres providers, some CI secret stores) that inject connection details piecemeal rather than as one URL.
 
 Full variable reference with defaults is in [`.env.example`](.env.example).
+
+### SMTP configuration
+
+Email alerts (`EmailNotifier`) are only enabled when `SMTP_USER` and `SMTP_PASSWORD` are both set; otherwise the notifier logs a warning and every send is a no-op.
+
+| Variable | Default | Description |
+|---|---|---|
+| `SMTP_HOST` | `smtp.example.com` | SMTP server hostname |
+| `SMTP_PORT` | `587` | SMTP server port |
+| `SMTP_USER` | — | SMTP auth username; also used as the envelope `from` address |
+| `SMTP_PASSWORD` | — | SMTP auth password (use an app password for Gmail/Google Workspace, not the account password) |
+| `SMTP_SECURE` | `false` | `true` for implicit TLS (typically port 465, connects over TLS immediately). `false` for STARTTLS (typically port 587, connects in plaintext then upgrades). |
+| `EMAIL_FROM_NAME` | `RRDA Intelligence` | Display name on outbound alert emails |
+| `ALERT_EMAIL` | `alerts@example.com` | Recipient for daily digest, weekly report, and critical alert emails |
+
+When `SMTP_SECURE=false` and `SMTP_PORT=587`, the transporter forces `requireTLS: true`. This means the STARTTLS upgrade is mandatory: if the server doesn't support it, the connection fails closed rather than silently falling back to a plaintext channel with your SMTP credentials on it. If you're using a provider that only offers implicit TLS, set `SMTP_SECURE=true` and `SMTP_PORT=465` instead.
 
 ### LLM configuration
 

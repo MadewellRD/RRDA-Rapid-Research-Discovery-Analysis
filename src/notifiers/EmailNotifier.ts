@@ -8,6 +8,7 @@ export interface EmailConfig {
   password: string;
   from: string;
   fromName: string;
+  secure?: boolean;
 }
 
 export class EmailNotifier {
@@ -24,6 +25,7 @@ export class EmailNotifier {
       password: process.env.SMTP_PASSWORD || '',
       from: process.env.SMTP_USER || '',
       fromName: process.env.EMAIL_FROM_NAME || 'RRDA Intelligence',
+      secure: process.env.SMTP_SECURE === 'true',
     };
 
     this.fromAddress = smtpConfig.from;
@@ -35,10 +37,17 @@ export class EmailNotifier {
       return;
     }
 
+    // SMTP_SECURE controls implicit TLS (true = port 465-style, connect over TLS
+    // immediately). When not using implicit TLS on port 587, require STARTTLS
+    // rather than silently allowing a plaintext fallback.
+    const secure = smtpConfig.secure ?? false;
+    const requireTLS = !secure && smtpConfig.port === 587;
+
     this.transporter = nodemailer.createTransport({
       host: smtpConfig.host,
       port: smtpConfig.port,
-      secure: false,
+      secure,
+      ...(requireTLS ? { requireTLS: true } : {}),
       auth: {
         user: smtpConfig.user,
         pass: smtpConfig.password,
