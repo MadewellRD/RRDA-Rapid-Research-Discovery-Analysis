@@ -453,3 +453,21 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 **Reversibility.** Reversible. All three changes are confined to `ReportGenerator.ts`'s query text and one private method's return value; no schema or external API change.
 
 **Owner and review trigger.** No outstanding owner action. Review trigger: if GL-33 introduces a real `discoveries.status` state machine, re-examine `getCriticalDiscoveries()`'s filter against the new states rather than assuming `intelligence_level` alone remains sufficient.
+
+## DEC-20261202-017
+
+**RRDA component and decision statement.** `src/scripts/seed-demo.ts`: fix the `source_id` bug (seed INSERT passed `discovery.url` for both `$2` and `$3`) and disposition the two live-DB acceptance items that could not be exercised in this environment, as of commit `dff113e` on `main`.
+
+**Tier and tolerance basis.** Tier 0. Reversible, single-file fix inside the declared sprint-5 backlog, no schedule/scope/risk tolerance band breached.
+
+**Framework basis.** DevOps/SRE change management (small, reversible, rollback-first change) for the code fix; PMBOK 7 risk performance domain for the drift/gap disposition on the unverifiable acceptance items.
+
+**Ground truth queried.** `src/core/RDACore.ts:112` (`storeDiscovery()` uses `discovery.sourceId || discovery.url`), `src/scanners/GitHubScanner.ts` (confirms `sourceId: repo.id.toString()` distinct from `url` in production), `src/scripts/seed-demo.ts` (the bug site), `migrations/1796187300000_initial-schema.cjs` and `src/database/schema.sql` (confirm `CREATE EXTENSION IF NOT EXISTS vector;` is never executed, only commented, ahead of `innovation_proposals.concept_embedding vector(1536)`), `docker-compose.yml` (confirms plain `postgres:16` image), live `npm run build` and `npm test` runs (31/31 passing), and a throwaway `postgres:16-alpine` container (`gl27-verify-pg`) used specifically to attempt `npm run db:migrate` against a clean database. All as of 2026-12-02.
+
+**Action.** Added a genuine `source_id` to each of the three seed fixtures (github, hackernews, arxiv) and fixed the INSERT call to pass it instead of duplicating `url`, matching the `sourceId || url` fallback pattern already present in production code. Branch `gl/gl-27-seed-demo`, commit `7296beb`, PR #45, CI green (Backend 1m17s, Frontend 35s), merged via `gh pr merge 45 --merge --delete-branch`, main advanced `5bb3719..dff113e`.
+
+**Drift / gap disposition.** The two live-DB acceptance items ("npm run seed-demo inserts 3 clean rows", "Seeded data visible in dashboard discoveries view") could not be exercised. Running `npm run db:migrate` against a throwaway clean `postgres:16-alpine` container failed with Postgres `42704: type "vector" does not exist` at `innovation_proposals.concept_embedding vector(1536)`. This is a pre-existing, previously-undocumented gap: `CREATE EXTENSION IF NOT EXISTS vector;` is referenced only in comments in the initial migration and is never actually run, and the plain `postgres:16` image used by `docker-compose.yml` does not ship the pgvector extension binary at all. This is exactly GL-04's unfinished scope (sprint 7, pending, "Enable pgvector extension and uncomment index"), not a GL-27 defect. `node-pg-migrate` rolled back cleanly; no partial schema was left behind. GL-27 is marked `blocked` rather than `done`, with `blocked_on` recording the GL-04 dependency explicitly and `depends_on` updated to add `GL-04`. The source_id fix itself is independently correct, build-verified, and merged; only the live-DB verification items are deferred.
+
+**Reversibility.** Reversible (single-file code change, trivially revertable; the tracker/decision-log entries are additive).
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: GL-04 landing (pgvector extension enabled) reopens GL-27 to run `npm run db:migrate` + `npm run seed-demo` against a pgvector-enabled database and flip the two blocked acceptance items to done, completing GL-27 in full.
