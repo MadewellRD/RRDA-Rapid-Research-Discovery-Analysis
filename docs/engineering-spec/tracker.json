@@ -129,7 +129,7 @@
       "id": "GL-08",
       "title": "GitHub scanner graceful degradation",
       "sprint": 4,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [7],
       "branch": "gl/gl-08-github-graceful",

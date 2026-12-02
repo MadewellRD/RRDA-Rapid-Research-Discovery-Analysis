@@ -279,3 +279,29 @@ PR #34 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pu
 **Reversibility.** Reversible. Prior behavior recoverable from `scripts/deploy.sh.bak` or git history at `0a7228b`.
 
 **Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if the deploy target's systemd unit names change, or if a future change to `package.json`'s build toolchain moves `typescript` (or any build-time dependency) out of devDependencies, at which point the full-install-then-prune sequence should be re-examined.
+
+
+## DEC-20261202-009
+
+**RRDA component and decision statement.** `src/scanners/GitHubScanner.ts`: constructor no longer throws when no GitHub tokens are configured; `scanTrending()` and `searchByKeywords()` degrade to an empty-array return with a warning instead, as of commit `e63cb75` on branch `gl/gl-08-github-scanner-degradation`.
+
+**Tier and tolerance basis.** Tier 1. Reversible (single file, prior behavior recoverable from git history), no precedent, budget, personnel, security, or compliance dimension. Consistent with GL-14/GL-15/GL-23.
+
+**Framework basis.** DevOps/SRE change management (blast-radius limiting: a missing credential for one scanner should degrade that scanner, not take down the scheduler process that hosts several scanners). PMBOK 7 Project Work performance domain (defect remediation tailored to RRDA's release cadence).
+
+**Ground truth queried.** `src/scanners/GitHubScanner.ts` (full, before and after). Call sites located via repo-wide search: `src/core/RDACore.ts`, `src/scanners/run.ts`, `src/scheduler/index.ts`, `src/server/app.ts` all construct `new GitHubScanner()`; none of the four wrap the constructor in a try/catch, confirming the original throw was a real crash risk at every call site, not a hypothetical one. Direct confirmation from this session's own GL-14 verification work, where `docker compose up` on the scheduler service died with `Fatal error: Error: No GitHub tokens configured` on exactly this constructor path.
+
+**Action taken.**
+1. Constructor: when the filtered `accounts` array is empty, set a new `private enabled: boolean` field to `false`, log a `console.warn` naming `GITHUB_TOKEN_1` and `GITHUB_USERNAME_1` as the variables to set, construct an unauthenticated `Octokit` instance purely to satisfy the field's non-optional type (never invoked while disabled), and return early rather than throwing.
+2. `scanTrending()`: checks `this.enabled` first; when `false`, logs a warning and returns `[]` before any Octokit call.
+3. `searchByKeywords()`: identical guard.
+
+Other methods (`checkRateLimit`, `getRepoDetails`, `getReadme`, `getLanguages`) were left unguarded: `getReadme` and `getLanguages` already catch any error and return `null`/`{}` respectively, so a call against the disabled client's unauthenticated Octokit still degrades gracefully through their existing catch blocks. `checkRateLimit` and `getRepoDetails` are not called from the scheduler's scan cycle and are out of scope for this GL id's acceptance gate.
+
+**Verification.** `npm run build` (`tsc`) exits 0, no new type errors. Ran the compiled scanner directly (`node -e`) against `dist/scanners/GitHubScanner.js` with `GITHUB_TOKEN_1/2` and `GITHUB_USERNAME_1/2` explicitly unset: construction succeeded (no throw), `scanTrending({languages:['typescript']})` resolved to length 0, `searchByKeywords(['test'])` resolved to length 0, and all three expected warning lines (constructor, scanTrending, searchByKeywords) appeared on stderr, each naming the missing env vars or the skipped operation. This is a genuine, non-mocked execution of the real compiled code, not a trace.
+
+**Action.** PR #37 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pull/37`), squash-merged, branch deleted, fast-forwarding `main` from `52669ef` to `8ee3015`. CI: Frontend pass (45s), Backend pass (1m23s, Type check ran noticeably longer than the usual pattern on this step specifically but completed successfully with no other anomaly).
+
+**Reversibility.** Reversible. Prior throwing behavior recoverable from git history at `52669ef`.
+
+**Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if a future caller needs to distinguish "scanner disabled" from "scanner returned zero results" (e.g. for alerting on persistently-disabled scanners), the `enabled` flag should be exposed via a public getter rather than left private-only.
