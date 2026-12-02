@@ -129,6 +129,19 @@ export function createApp() {
   app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:4173' }));
   app.use(express.json());
 
+  // ──────────────────── General (non-admin) rate limiter ────────────────────
+  // 100 req/min per IP on everything except /api/v1/admin, which has its own
+  // stricter limiter registered further down. RateLimit-* headers via standardHeaders.
+  const generalRateLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req: Request) => req.path.startsWith('/api/v1/admin'),
+    message: { error: 'Too many requests, please try again later.' },
+  });
+  app.use(generalRateLimiter);
+
   app.get('/', (_req: Request, res: Response) => {
     res.json({
       name: 'RRDA API',
