@@ -413,3 +413,23 @@ Commit `465054b` on branch `gl/gl-18-discovery-type`, PR #42, merged to main at 
 **Reversibility.** Reversible. Re-adding the field would restore the prior duplicate state with no data loss, since nothing in the codebase or database depends on the camelCase name.
 
 **Owner and review trigger.** Owner: RRDA go-live run. Review trigger: none outstanding. No further call sites exist to watch; this closes gap 25 cleanly.
+
+### DEC-20261202-015
+
+**RRDA component and decision statement.** Type the `assessment` parameter across `AlertOrchestrator.processDiscovery()`, `sendCriticalAlert()`, `sendHighPriorityAlert()`, `EmailNotifier.sendCriticalAlert()`, and `SlackNotifier.sendHighPriorityAlert()` as `IntelligenceLevel` instead of `any`, as of main `618c4d7`.
+
+**Tier and tolerance basis.** Tier 1, Normal. A type-safety fix across five call sites in the notification path, reversible, no production behavior change, but it decided which concrete type to use rather than the type literally named in the tracker's acceptance text, so it is recorded above Tier 0.
+
+**Framework basis.** PMBOK 7 performance domains (Project Work), tailored to RRDA's open-source release cadence.
+
+**Ground truth queried.** Read `AlertOrchestrator.ts`, `EmailNotifier.ts`, `SlackNotifier.ts`, and `RDACore.ts` directly. The tracker's acceptance text for GL-21 calls for an "Assessment interface defined in `src/types/index.ts` with level, summary, reasoning." The actual fields read off the assessment object across every real call site are `level`, `threatScore`, `opportunityScore`, `reasoning`, and `recommendedAction`, an exact match for the `IntelligenceLevel` interface already defined in `src/types/index.ts` and already returned by `RDACore.assessIntelligence()` and consumed by `RDACore.storeDiscovery()`. No `summary` field exists anywhere in the assessment flow.
+
+**Drift disposition.** Rather than defining a second `Assessment` interface with a `summary` field that nothing produces or reads, reused `IntelligenceLevel`. This satisfies the acceptance's substance (replace `any` with a real type end to end) without introducing a type that doesn't match any actual usage. Flagged here per protocol rather than silently departing from the written acceptance text.
+
+**Action.** Typed `assessment` as `IntelligenceLevel` (imported from `../types/index.js`) in `AlertOrchestrator.ts` (three methods), `EmailNotifier.ts` (one method), and `SlackNotifier.ts` (one method). `RDACore.ts` needed no change, already correctly typed. `npm run build` exits 0. `npm test` exits 0 (7 test files, 29 tests, all passing).
+
+Commit `8f063b3` on branch `gl/gl-21-assessment-type`, PR #43, merged to main at `618c4d7` (squash merge, branch deleted).
+
+**Reversibility.** Reversible. No runtime behavior changed; this is a compile-time type annotation only.
+
+**Owner and review trigger.** Owner: RRDA go-live run. Review trigger: none. If a future assessment flow genuinely needs a `summary` field distinct from `reasoning`, extend `IntelligenceLevel` rather than reintroducing a second parallel type.

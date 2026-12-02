@@ -346,7 +346,7 @@
       "id": "GL-21",
       "title": "Type AlertOrchestrator assessment parameter",
       "sprint": 5,
-      "status": "pending",
+      "status": "done",
       "severity": "MED",
       "gaps": [28],
       "branch": "gl/gl-21-assessment-type",
