@@ -12,7 +12,7 @@ const seedThreats = [
     intelligence_level: 'CRITICAL',
     threat_score: 8.6,
     opportunity_score: 7.9,
-    status: 'discovered',
+    status: 'analyzed',
     metadata: { topics: ['governance', 'automation'], language: 'N/A' },
   },
   {
@@ -23,7 +23,7 @@ const seedThreats = [
     intelligence_level: 'HIGH',
     threat_score: 7.8,
     opportunity_score: 8.4,
-    status: 'discovered',
+    status: 'analyzed',
     metadata: { topics: ['agents', 'ci', 'automation'], language: 'TypeScript' },
   },
 ];
@@ -37,7 +37,7 @@ const seedOpportunities = [
     intelligence_level: 'HIGH',
     threat_score: 7.2,
     opportunity_score: 8.8,
-    status: 'discovered',
+    status: 'analyzed',
     metadata: { topics: ['evaluation', 'agents', 'research'], language: 'Python' },
   },
   ...seedThreats,
@@ -54,7 +54,7 @@ vi.mock('pg', () => {
   return { Pool: MockPool };
 });
 
-describe('ReportGenerator (src/notifiers/ReportGenerator.ts) -- GL-22', () => {
+describe('ReportGenerator (src/notifiers/ReportGenerator.ts) -- GL-22, GL-33', () => {
   const ORIGINAL_ENV = { ...process.env };
 
   beforeEach(() => {
@@ -108,7 +108,7 @@ describe('ReportGenerator (src/notifiers/ReportGenerator.ts) -- GL-22', () => {
     warnSpy.mockRestore();
   });
 
-  it('getCriticalDiscoveries no longer filters on a status value the app never writes (schema default is discovered; nothing ever sets it to analyzed)', async () => {
+  it('getCriticalDiscoveries excludes archived discoveries now that status is a real, written state (GL-33)', async () => {
     mockQuery.mockResolvedValueOnce({ rows: [seedThreats[0]] });
 
     const { ReportGenerator } = await import('../notifiers/ReportGenerator.js');
@@ -118,7 +118,7 @@ describe('ReportGenerator (src/notifiers/ReportGenerator.ts) -- GL-22', () => {
 
     expect(critical).toEqual([seedThreats[0]]);
     const sql = mockQuery.mock.calls[0][0] as string;
-    expect(sql).not.toMatch(/status\s*=\s*'analyzed'/);
     expect(sql).toContain("intelligence_level = 'CRITICAL'");
+    expect(sql).toMatch(/status\s*!=\s*'archived'/);
   });
 });

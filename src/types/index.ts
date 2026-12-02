@@ -1,6 +1,17 @@
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
 
+// GL-33: discoveries.status state machine. A discovery is inserted already
+// 'analyzed' (RDACore.storeDiscovery() always runs after assessIntelligence(),
+// so the transient pre-assessment 'discovered' default is never actually
+// observed in a stored row today). 'archived' is a one-way terminal state
+// set only by PATCH /api/v1/discoveries/:id/archive, and is preserved across
+// re-scans (see RDACore.storeDiscovery()). Enforced at the database level by
+// migrations/1796260000000_discovery-status-constraint.cjs. See
+// docs/engineering-spec/index.md for the state transition diagram.
+export const DISCOVERY_STATUSES = ['discovered', 'analyzed', 'archived'] as const;
+export type DiscoveryStatus = typeof DISCOVERY_STATUSES[number];
+
 export interface Discovery {
   id?: number;
   source: string;
@@ -13,7 +24,7 @@ export interface Discovery {
   upvotes?: number;
   comments?: number;
   discovered_at?: Date;
-  status?: string;
+  status?: DiscoveryStatus;
   metadata?: any;
   
   // Analysis fields (added after AI assessment)

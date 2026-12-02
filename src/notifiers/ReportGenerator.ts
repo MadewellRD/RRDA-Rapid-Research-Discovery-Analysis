@@ -149,9 +149,15 @@ export class ReportGenerator {
   }
 
   async getCriticalDiscoveries(): Promise<Discovery[]> {
+    // GL-33: status is now a real, typed state (see src/types/index.ts).
+    // Excluding 'archived' rows here is meaningful again: a critical
+    // discovery someone has already archived should not keep reappearing
+    // in the daily critical-alert sweep. This supersedes GL-22's removal
+    // of the dead status filter (DEC-20261202-016, DEC-20261202-018).
     const result = await this.pool.query(
       `SELECT * FROM discoveries
        WHERE intelligence_level = 'CRITICAL'
+       AND status != 'archived'
        AND discovered_at >= NOW() - INTERVAL '24 hours'
        ORDER BY discovered_at DESC`
     );
