@@ -433,3 +433,23 @@ Commit `8f063b3` on branch `gl/gl-21-assessment-type`, PR #43, merged to main at
 **Reversibility.** Reversible. No runtime behavior changed; this is a compile-time type annotation only.
 
 **Owner and review trigger.** Owner: RRDA go-live run. Review trigger: none. If a future assessment flow genuinely needs a `summary` field distinct from `reasoning`, extend `IntelligenceLevel` rather than reintroducing a second parallel type.
+
+## DEC-20261202-016
+
+**RRDA component and decision statement.** `src/notifiers/ReportGenerator.ts` (GL-22): remove the dead `status = 'analyzed'` filter from `getCriticalDiscoveries()`, add `LIMIT 1000` to `identifyTrends()`'s query, and replace `calculateCostSavings()`'s hardcoded fake dollar multipliers with a 0-return plus warning log. As of commit `231ae62` on `main` (PR #44, merged from `gl/gl-22-report-generator`).
+
+**Tier and tolerance basis.** Tier 0 (Standard). Reversible, no schema or external-contract change, bug-fix scope inside the sprint's declared GL backlog.
+
+**Framework basis.** PRINCE2 manage-by-exception (stage boundary task within a tolerance band) for the ratification; DevOps/SRE change management (rollback-first bias) for choosing the lower-blast-radius fix over the interface-breaking alternative on item 3.
+
+**Ground truth queried.** Full read of `src/notifiers/ReportGenerator.ts` (242 lines); `src/database/schema.sql` lines 1-120 (`discoveries` table definition, `status VARCHAR(20) DEFAULT 'discovered'`); repo-wide search for every write to `discoveries.status` across `src/agents/InnovationAgent.ts`, `src/server/app.ts`, `src/core/RDACore.ts`; `src/notifiers/EmailNotifier.ts` for `costSavings` consumption. As of 2026-12-02, HEAD `231ae62`.
+
+**Drift disposition.** GL-22's acceptance text for item 1 ("filter matches actual post-assessment status values") presupposes a post-assessment status value exists. Investigation found none: `discoveries.status` is set once at insert (default `'discovered'`) and never updated by any write path in this repo. The filter was therefore dead code that always returned zero rows. Rather than inventing a status value to satisfy the literal text, removed the filter and relied on the real post-assessment signal already on the row -- a non-null `intelligence_level` -- matching the sibling method `getTodayHighPriority()`, which already uses this same signal with no status condition. If a future `discoveries.status` state machine is introduced (see GL-33, "Document and enforce discovery status state machine," already in the Sprint 5 backlog depending on GL-18), this filter should be revisited against the new states.
+
+For item 3, chose "returns 0 with warning log" over removing `calculateCostSavings()` and the `costSavings` field entirely, since the field is still rendered by `EmailNotifier`'s weekly-report HTML template; zeroing it out is honest (no more fabricated multipliers) without requiring a coordinated interface change across `WeeklyReport`, `ReportGenerator`, and `EmailNotifier`.
+
+**Action.** Branch `gl/gl-22-report-generator` -> commit `8257ec7` (3 targeted patches to `ReportGenerator.ts` plus new `src/__tests__/ReportGenerator.test.ts`, modeled on `src/scripts/seed-demo.ts`'s fixtures, following the existing mocked-`pg` test convention) -> `npm run build` exits 0 -> `npm test` 31/31 passing (29 pre-existing + 2 new) -> PR #44 -> CI green (Frontend 40s, Backend 1m20s; one `gh run view` diagnostic during the Backend wait confirmed genuine progress through Install dependencies/tests/build/lint, consistent with the known V1-SRV-032 liveness-tracking cosmetic anomaly on the watch command, not a stall) -> merged to `main` at `231ae62`, branch deleted.
+
+**Reversibility.** Reversible. All three changes are confined to `ReportGenerator.ts`'s query text and one private method's return value; no schema or external API change.
+
+**Owner and review trigger.** No outstanding owner action. Review trigger: if GL-33 introduces a real `discoveries.status` state machine, re-examine `getCriticalDiscoveries()`'s filter against the new states rather than assuming `intelligence_level` alone remains sufficient.

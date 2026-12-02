@@ -363,7 +363,7 @@
       "id": "GL-22",
       "title": "Fix ReportGenerator logic",
       "sprint": 5,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [29, 30],
       "branch": "gl/gl-22-report-generator",
