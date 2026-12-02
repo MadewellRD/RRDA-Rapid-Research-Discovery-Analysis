@@ -13,12 +13,14 @@ services:
   api:
     build: .
     environment:
-      DATABASE_URL: postgresql://rda_user:rda_password@postgres:5432/rda_intelligence
-      RDA_API_PORT: 4000
-      CORS_ORIGIN: http://localhost:4173
-      LLM_PROVIDER: bitnet
-      BITNET_BASE_URL: http://host.docker.internal:8080/v1
-      BITNET_MODEL: bitnet-b1.58-2B-4T
+      DATABASE_URL: ${DATABASE_URL:-postgresql://rda_user:rda_password@postgres:5432/rda_intelligence}
+      RDA_API_PORT: ${RDA_API_PORT:-4000}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4173}
+      API_KEY: ${API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      BITNET_BASE_URL: ${BITNET_BASE_URL:-http://host.docker.internal:8080/v1}
+      BITNET_MODEL: ${BITNET_MODEL:-bitnet-b1.58-2B-4T}
     ports:
       - "4000:4000"
     depends_on:
@@ -27,7 +29,7 @@ services:
   web:
     build: ./dashboard
     environment:
-      VITE_RRDA_API_URL: http://localhost:4000
+      VITE_RRDA_API_URL: ${VITE_RRDA_API_URL:-http://localhost:4000}
     ports:
       - "4173:4173"
     depends_on:
