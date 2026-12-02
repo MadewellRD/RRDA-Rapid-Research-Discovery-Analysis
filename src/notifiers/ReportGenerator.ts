@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import { Pool } from 'pg';
 import { Discovery } from '../types/index.js';
 import { getPool } from '../database/pool.js';

@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import { Octokit } from '@octokit/rest';
 import { Discovery } from '../types/index.js';
 

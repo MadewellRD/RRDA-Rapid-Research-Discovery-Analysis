@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';

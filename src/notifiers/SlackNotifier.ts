@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 
 export interface SlackAlert {

@@ -1,4 +1,4 @@
-import logger from '../logger';
+import logger from '../logger.js';
 import { SlackNotifier } from './SlackNotifier.js';
 import { EmailNotifier } from './EmailNotifier.js';
 import { ReportGenerator } from './ReportGenerator.js';
