@@ -155,3 +155,26 @@ pm audit fix --force rather than documenting them as exceptions.
 - **Owner and review trigger**: Will. Reopens if GL-08 (GitHubScanner graceful degradation, Sprint 4) or GL-04 (pgvector-enabled postgres image, already flagged in DEC-20261202-001) land -- both were surfaced as pre-existing, separately-tracked gaps during this GL's live verification (scheduler exited fatally with no GitHub token configured; db:migrate failed with `type "vector" does not exist` against a plain postgres:16 image) and are explicitly out of GL-06's own acceptance-gate scope, not regressions from this change.
 - **Deviation from verify-container precedent**: the two disposable verification passes used `docker compose -p rrda-gl06-verify down -v`, which deleted the test volume, departing from this sprint's usual leave-stopped convention for disposable verify containers (e.g. `rrda-gl05-verify`, `rrda-gl12-verify2` remain stopped, not removed). No tracked data was lost -- the volume held only throwaway verification state -- but noting the deviation here for the record, as it was also noted in the commit message.
 - **Note on CI queue depth (fourth occurrence, non-wedge)**: PR #31's checks sat `pending`/`queued` while a `main`-branch run (triggered by this protocol's own GL-13 tracker/decision-log push, `46818183357`) occupied the single self-hosted runner ahead of it. Confirmed via `gh api .../actions/jobs/{id}` showing real, advancing step timestamps on that run's Backend job (completed successfully, 12 steps, ~2m3s) that this was genuine queue depth, not a stuck runner. PR #31's own Backend and Frontend jobs both completed `pass` once the queue drained. No intervention taken.
+## DEC-20261202-004
+
+**RRDA component and decision statement:** Dashboard (web interface). Add a vitest + @testing-library/react test framework to the previously untested React dashboard, per GL-35's acceptance gate.
+
+**Tier and tolerance basis:** Tier 1 (Normal). Reversible, additive, inside the current sprint's declared scope for GL-35. No schema, API, or security surface touched.
+
+**Framework basis:** PMBOK 7 performance domains (Delivery), tailored to RRDA's open-source release cadence. Scrum Guide for execution cadence (default per Section 7, no sprint-specific override declared).
+
+**Ground truth queried:** `dashboard/src/App.tsx` (989-line monolithic file, no existing component split, no react-router — custom hash-based `useHashView()` router), `dashboard/vite.config.ts` (confirmed `cacheDir` is GL-28's separate scope, left untouched), `dashboard/tsconfig.json` (confirmed `vitest.config.ts` at dashboard root is outside `tsc`'s `include: ["src"]`, so it cannot break the build's type-check), `.github/workflows/ci.yml` (confirmed no existing frontend test step). As-of: 2026-12-02, local repo state on `gl/gl-35-dashboard-tests`.
+
+**Action:**
+- `vitest.config.ts` (new): jsdom environment, isolated from `vite.config.ts` to keep GL-28's scope untouched.
+- `src/test/setup.ts` (new): jest-dom matchers + explicit `afterEach(cleanup)` (`globals: false` means React Testing Library's auto-cleanup detection doesn't register without it — discovered via the first test run's cross-test DOM-accumulation failures).
+- Added `export` to 4 existing declarations in `App.tsx` (`View`, `Sidebar`, `IntelligenceView`, `ConfigurationView`) rather than restructuring the monolithic file into separate components — minimal blast radius for a test-framework task, additive and non-breaking.
+- 4 new test files, 12 tests, covering the gate's 3 required items (IntelligenceFeed, AdminPanel, routing — the last exercised against the app's existing hash router rather than installing an unrelated routing library) plus Sidebar navigation.
+- `ci.yml`: frontend job now runs `npm test` before `npm run build`.
+- Found and fixed 3 self-caught issues before or during the first test runs: a broken sanity-check assertion that would have thrown before evaluating; a flat single-shape fetch mock that would have broken `OverviewView`'s `sources.map()`; a test fixture using a config key (`SCAN_GITHUB_TRENDING`) absent from `CONFIG_GROUPS`, silently never rendered; and a `getByText('Overview')` ambiguity (matched both the Sidebar nav button and the OverviewView TopBar title) fixed by switching to `getByRole('button', { name })` queries.
+- Verification: `npm test` 12/12 passing exit 0; `npm run build` (`tsc` + `vite build`) clean; `npm audit --audit-level=high` 0 vulnerabilities.
+- Merged via squash, PR #32, `72d2ba6` on `main`.
+
+**Reversibility:** Reversible. Test files and config are additive; the 4 `export` keywords are non-breaking.
+
+**Owner and review trigger:** Owner: PM desk (this protocol). Review trigger: if `App.tsx` is ever split into separate component files (a larger refactor, not in current scope), the test imports from `../App` will need updating to match the new module layout.

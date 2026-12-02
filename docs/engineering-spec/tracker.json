@@ -580,7 +580,7 @@
       "id": "GL-35",
       "title": "Add dashboard test framework",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "SHIP",
       "gaps": [],
       "branch": "gl/gl-35-dashboard-tests",
