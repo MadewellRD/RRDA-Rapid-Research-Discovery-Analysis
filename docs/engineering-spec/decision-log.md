@@ -253,3 +253,29 @@ PR #34 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pu
 **Reversibility.** Reversible. Prior behavior recoverable from `src/analyzers/RepoCloner.ts.bak` or git history at `3582052`.
 
 **Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if a deployment environment requires the old absolute `/opt/PROMETHEUS/rda/clones` path, or if pgvector is added to the docker-compose postgres image and the real migration path should be re-verified end to end without the scratch-schema workaround.
+
+
+## DEC-20261202-008
+
+**RRDA component and decision statement.** `scripts/deploy.sh`: fix the build-step install sequence (full install before build, not `--production`), add a post-build production prune, and extend the rollback health check to verify both `rrda` and `rrda-dashboard`, as of commit `a392e94` on branch `gl/gl-23-deploy-sh`.
+
+**Tier and tolerance basis.** Tier 1. Reversible (single file, prior behavior recoverable from `scripts/deploy.sh.bak` or git history), no budget, personnel, security, or compliance dimension, consistent with GL-14/GL-15.
+
+**Framework basis.** DevOps/SRE change management (rollback-first bias: the deploy script's own rollback path gets the identical fix, and its health check is strengthened rather than left to half-verify). PMBOK 7 Project Work performance domain (defect remediation tailored to RRDA's release cadence).
+
+**Ground truth queried.** `scripts/deploy.sh` (full, before and after; not at repo root, located via recursive search), `package.json` (`scripts.build` = `tsc`, `devDependencies.typescript` present), confirming the pre-fix sequence was a deterministic failure, not a latent risk.
+
+**Action taken.**
+1. Main flow: `npm ci --production --ignore-scripts` (skips devDependencies, including `typescript`) replaced with `npm ci --ignore-scripts` (full install) before `npm run build`. A `npm prune --production` step added immediately after build, to drop devDependencies from the deployed tree without blocking the build on their absence.
+2. Rollback flow: identical install → build → prune sequence applied, since the original rollback path carried the same `--production`-before-build defect.
+3. Health check loop: `if systemctl is-active --quiet rrda` extended to `if systemctl is-active --quiet rrda && systemctl is-active --quiet rrda-dashboard`, so a healthy-rrda/unhealthy-dashboard state is no longer reported as a successful deploy.
+
+**Verification.** Confirmed via `package.json` that `build` = `tsc` and `typescript` is a devDependency, proving the pre-fix script would always fail the build step under `npm ci --production`. Verified the full patched script by manual trace of both the main and rollback install/build/prune sequences and both health-check branches, matching the GL-23 acceptance gate's own language ("install/build/prune sequence verified by manual trace"). This session's execution policy blocks invoking `bash.exe` or Git Bash directly (both resolve to paths outside the configured execution roots), so a live dry run of the script was not possible; the change is a mechanical, additive reordering with no quoting or control-flow changes, and node's own JSON/file tooling confirmed the file parses and diffed cleanly against the original (verified via `inspect_file_integrity` hash and line count before and after).
+
+**Note on tooling incident during this change.** The initial `backup_file` call against `scripts/deploy.sh` moved the file to `deploy.sh.bak` rather than copying it, briefly leaving no file at the original path. Caught immediately via a failed `Test-Path` check before any patch was applied; restored by copying `deploy.sh.bak` back to `deploy.sh` and verifying the SHA-256 hash matched the pre-incident value before proceeding. No data was lost and no commit was made against the missing-file state.
+
+**Action.** PR #36 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pull/36`), squash-merged, branch deleted, fast-forwarding `main` from `0a7228b` to `26a1209`. CI: Frontend pass (45s), Backend pass (1m7s, after a diagnosed benign slow teardown step, confirmed via per-step job inspection before concluding it was not a hang, consistent with the pattern observed on GL-14 and GL-15).
+
+**Reversibility.** Reversible. Prior behavior recoverable from `scripts/deploy.sh.bak` or git history at `0a7228b`.
+
+**Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if the deploy target's systemd unit names change, or if a future change to `package.json`'s build toolchain moves `typescript` (or any build-time dependency) out of devDependencies, at which point the full-install-then-prune sequence should be re-examined.

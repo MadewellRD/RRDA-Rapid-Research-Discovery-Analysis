@@ -380,7 +380,7 @@
       "id": "GL-23",
       "title": "Fix deploy.sh build step",
       "sprint": 3,
-      "status": "pending",
+      "status": "done",
       "severity": "SHIP",
       "gaps": [31],
       "branch": "gl/gl-23-deploy-sh",
