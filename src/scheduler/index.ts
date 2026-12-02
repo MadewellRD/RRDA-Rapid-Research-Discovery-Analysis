@@ -15,7 +15,7 @@
  *   - Reddit
  *   - ArXiv
  */
-import cron from 'node-cron';
+import cron, { ScheduledTask } from 'node-cron';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -85,7 +85,7 @@ class InnovationScheduler {
   private alerts: AlertOrchestrator;
 
   // Scheduling
-  private cronTasks: cron.ScheduledTask[] = [];
+  private cronTasks: ScheduledTask[] = [];
   private running = new Set<string>();
 
   private stats = {
