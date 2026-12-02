@@ -131,26 +131,7 @@ class InnovationScheduler {
       const pool = getPool();
       const res = await pool.query('SELECT COUNT(*) FROM discoveries');
       console.log(`\nDatabase: ${res.rows[0].count} existing discoveries`);
-
-      // Create innovation_proposals table if not exists
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS innovation_proposals (
-          id SERIAL PRIMARY KEY,
-          name VARCHAR(100) NOT NULL,
-          concept TEXT NOT NULL,
-          problem_statement TEXT,
-          inspiration_sources JSONB DEFAULT '[]',
-          target_users TEXT,
-          capabilities JSONB DEFAULT '[]',
-          novelty_score INTEGER DEFAULT 5,
-          reasoning TEXT,
-          status VARCHAR(20) DEFAULT 'proposed',
-          created_at TIMESTAMP DEFAULT NOW()
-        )
-      `);
-      await pool.query(`CREATE INDEX IF NOT EXISTS idx_proposals_status ON innovation_proposals (status)`);
-      await pool.query(`CREATE INDEX IF NOT EXISTS idx_proposals_created ON innovation_proposals (created_at DESC)`);
-      console.log('Innovation proposals table: ready');
+      console.log('Schema managed by migrations (see migrations/) -- GL-13');
     } catch (err: any) {
       console.error('Database connection failed:', err.message);
       process.exit(1);
