@@ -361,6 +361,29 @@ export function createApp() {
     });
   });
 
+  // GL-33: terminal, one-way status transition. Archiving an already-
+  // archived discovery is idempotent (200, not 404/409) so retries are safe.
+  app.patch('/api/v1/admin/discoveries/:id/archive', async (req: Request, res: Response) => {
+    const pool = getPool();
+    const discoveryId = Number.parseInt(String(req.params.id), 10);
+    if (!Number.isInteger(discoveryId)) {
+      res.status(400).json({ error: 'id must be an integer' });
+      return;
+    }
+
+    const result = await pool.query(
+      `UPDATE discoveries SET status = 'archived' WHERE id = $1 RETURNING id, status`,
+      [discoveryId]
+    );
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ error: 'Discovery not found' });
+      return;
+    }
+
+    res.json(result.rows[0]);
+  });
+
   // ─── Config endpoints ─────────────────────────────────────────────
 
   /**

@@ -95,16 +95,24 @@ Respond with valid JSON (no markdown):
 
   async storeDiscovery(discovery: Discovery, assessment: IntelligenceLevel): Promise<number> {
     const result = await this.pool.query(
+      // GL-33: status is written explicitly as 'analyzed' -- this insert
+      // always runs after assessIntelligence() has already produced
+      // `assessment`, so there is no unassessed row to leave at the schema
+      // default. On re-scan (ON CONFLICT), an already-'archived' row stays
+      // archived rather than being silently revived to 'analyzed'.
       `INSERT INTO discoveries
        (source, source_id, url, title, description, stars, forks,
-        intelligence_level, threat_score, opportunity_score, metadata)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        intelligence_level, threat_score, opportunity_score, metadata, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        ON CONFLICT (source, url)
        DO UPDATE SET
          stars = EXCLUDED.stars,
          intelligence_level = EXCLUDED.intelligence_level,
          threat_score = EXCLUDED.threat_score,
          opportunity_score = EXCLUDED.opportunity_score,
+         status = CASE WHEN discoveries.status = 'archived'
+                        THEN discoveries.status
+                        ELSE EXCLUDED.status END,
          last_checked = NOW()
        RETURNING id`,
       [
@@ -119,6 +127,7 @@ Respond with valid JSON (no markdown):
         assessment.threatScore,
         assessment.opportunityScore,
         JSON.stringify(discovery.metadata || {}),
+        'analyzed',
       ]
     );
 

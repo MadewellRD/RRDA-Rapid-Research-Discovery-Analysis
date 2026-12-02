@@ -53,3 +53,29 @@ TypeScript/Node.js ESM monorepo, v2.0.0.
 ## SDLC audit gate (Phase 3)
 
 Phase 3 must complete with zero ship-blocking failures before any GL task may merge to main. The audit runs against sdlc-command-desk covering all 18 core suites + 14 web suites (32 total). Results are recorded in docs/engineering-spec/audit-results.md.
+
+## Discovery status state machine (GL-33)
+
+`discoveries.status` previously had no enforced state machine: the column defaulted to `'discovered'` and no code path ever wrote to it (see decision log DEC-20261202-016). GL-33 made the states real:
+
+```text
+  (row inserted)
+        |
+        v
+   [ discovered ]  -- transient only; never observed in a stored row today,
+        |             because RDACore.storeDiscovery() always runs after
+        |             assessIntelligence() and writes the next state directly
+        v
+    [ analyzed ]  <--- written by RDACore.storeDiscovery()
+        |              re-scans (ON CONFLICT) keep writing 'analyzed' here
+        v
+   [ archived ]   <--- written by PATCH /api/v1/admin/discoveries/:id/archive
+                       terminal and one-way: a re-scan of an archived
+                       discovery (ON CONFLICT) does NOT revive it to
+                       'analyzed' -- see RDACore.storeDiscovery()'s CASE.
+```
+
+- Enforced at the database level by `migrations/1796260000000_discovery-status-constraint.cjs` (`CHECK (status IN ('discovered', 'analyzed', 'archived'))`).
+- Typed in code as `DiscoveryStatus` / `DISCOVERY_STATUSES` in `src/types/index.ts`.
+- `ReportGenerator.getCriticalDiscoveries()` filters `status != 'archived'` so an archived critical discovery stops reappearing in the daily critical-alert sweep. This supersedes GL-22's removal of the (at-the-time dead) status filter -- see decision log DEC-20261202-018, which supersedes DEC-20261202-016.
+- The separate `discoveries.archived` boolean column predates this state machine and is not read or written anywhere in the codebase. It is left in place (dropping a column is a destructive migration outside GL-33's scope) but is dead; `status` is the single source of truth for discovery lifecycle state going forward.
