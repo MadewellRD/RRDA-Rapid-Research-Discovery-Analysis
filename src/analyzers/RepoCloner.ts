@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
@@ -41,7 +42,7 @@ export class RepoCloner {
       const ageHours = (Date.now() - stats.mtimeMs) / (1000 * 60 * 60);
       if (ageHours < this.retentionHours) {
         const sizeMB = this.getDirSizeMB(localPath);
-        console.log(`  ♻️  Using existing clone: ${slug} (${sizeMB.toFixed(1)}MB, ${ageHours.toFixed(1)}h old)`);
+        logger.info(`  ♻️  Using existing clone: ${slug} (${sizeMB.toFixed(1)}MB, ${ageHours.toFixed(1)}h old)`);
         return { success: true, localPath, sizeMB };
       }
       // Stale clone — remove and re-clone
@@ -49,7 +50,7 @@ export class RepoCloner {
     }
 
     try {
-      console.log(`  📥 Cloning ${repoUrl} (shallow)...`);
+      logger.info(`  📥 Cloning ${repoUrl} (shallow)...`);
 
       // Normalize URL to HTTPS
       const httpsUrl = this.normalizeUrl(repoUrl);
@@ -67,16 +68,16 @@ export class RepoCloner {
 
       // Check size limit
       if (sizeMB > this.maxSizeMB) {
-        console.log(`  ⚠️  Repo too large (${sizeMB.toFixed(1)}MB > ${this.maxSizeMB}MB), removing...`);
+        logger.info(`  ⚠️  Repo too large (${sizeMB.toFixed(1)}MB > ${this.maxSizeMB}MB), removing...`);
         this.cleanup(localPath);
         return { success: false, localPath: '', sizeMB, error: `Exceeds size limit: ${sizeMB.toFixed(1)}MB` };
       }
 
-      console.log(`  ✅ Cloned: ${slug} (${sizeMB.toFixed(1)}MB)`);
+      logger.info(`  ✅ Cloned: ${slug} (${sizeMB.toFixed(1)}MB)`);
       return { success: true, localPath, sizeMB };
 
     } catch (error: any) {
-      console.log(`  ❌ Clone failed: ${error.message?.substring(0, 100)}`);
+      logger.info(`  ❌ Clone failed: ${error.message?.substring(0, 100)}`);
       this.cleanup(localPath);
       return { success: false, localPath: '', sizeMB: 0, error: error.message };
     }
@@ -89,10 +90,10 @@ export class RepoCloner {
     try {
       if (fs.existsSync(localPath)) {
         fs.rmSync(localPath, { recursive: true, force: true });
-        console.log(`  🗑️  Cleaned up: ${path.basename(localPath)}`);
+        logger.info(`  🗑️  Cleaned up: ${path.basename(localPath)}`);
       }
     } catch (e) {
-      console.warn(`  ⚠️  Cleanup failed for ${localPath}`);
+      logger.warn(`  ⚠️  Cleanup failed for ${localPath}`);
     }
   }
 
@@ -117,7 +118,7 @@ export class RepoCloner {
     }
 
     if (cleaned > 0) {
-      console.log(`  🧹 Cleaned up ${cleaned} stale clone(s)`);
+      logger.info(`  🧹 Cleaned up ${cleaned} stale clone(s)`);
     }
   }
 

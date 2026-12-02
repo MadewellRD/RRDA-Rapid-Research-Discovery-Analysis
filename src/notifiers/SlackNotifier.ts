@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 
 export interface SlackAlert {
@@ -24,9 +25,9 @@ export class SlackNotifier {
     this.webhookUrl = webhookUrl || process.env.SLACK_WEBHOOK_URL || '';
 
     if (!this.webhookUrl) {
-      console.warn('⚠️  Slack webhook URL not configured');
+      logger.warn('⚠️  Slack webhook URL not configured');
     } else {
-      console.log('📱 Slack Notifier initialized');
+      logger.info('📱 Slack Notifier initialized');
     }
   }
 
@@ -264,7 +265,7 @@ export class SlackNotifier {
       await this.send(message);
       return true;
     } catch (error) {
-      console.error('❌ Slack test failed:', error);
+      logger.error(`❌ Slack test failed: ${error}`);
       return false;
     }
   }
@@ -274,7 +275,7 @@ export class SlackNotifier {
    */
   private async send(message: any): Promise<void> {
     if (!this.webhookUrl) {
-      console.log('⚠️  Slack not configured, skipping notification');
+      logger.info('⚠️  Slack not configured, skipping notification');
       return;
     }
 
@@ -291,9 +292,9 @@ export class SlackNotifier {
         throw new Error(`Slack API error: ${response.status}`);
       }
 
-      console.log('✅ Slack notification sent');
+      logger.info('✅ Slack notification sent');
     } catch (error: any) {
-      console.error('❌ Failed to send Slack notification:', error.message);
+      logger.error('❌ Failed to send Slack notification:', error.message);
       throw error;
     }
   }

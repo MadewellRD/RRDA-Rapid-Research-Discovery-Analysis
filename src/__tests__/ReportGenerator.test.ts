@@ -69,7 +69,11 @@ describe('ReportGenerator (src/notifiers/ReportGenerator.ts) -- GL-22, GL-33', (
   });
 
   it('generateWeeklyReport runs against seed-shaped data: real counts, LIMIT 1000 on the trends query, and a zeroed cost-savings figure with a warning', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Dynamically import logger too, after vi.resetModules() in beforeEach, so this
+    // spies on the same singleton instance ReportGenerator.js will import below --
+    // a static top-level import would capture a stale pre-reset instance.
+    const { default: logger } = await import('../logger.js');
+    const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 
     // Call 1: the CTE-based counts/threats/opportunities query in generateWeeklyReport.
     mockQuery.mockResolvedValueOnce({

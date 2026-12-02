@@ -1,3 +1,4 @@
+import logger from '../logger';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -80,7 +81,7 @@ async function runScan(source: SourceKey, jobId: string): Promise<void> {
         await core.storeDiscovery(discovery, assessment);
         storedCount++;
       } catch (error) {
-        console.error(`[API] Failed to assess/store discovery from ${source}:`, error);
+        logger.error(`[API] Failed to assess/store discovery from ${source}: ${error}`);
       }
     }
 

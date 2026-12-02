@@ -1,3 +1,4 @@
+import logger from '../logger';
 /**
  * Shared database pool — singleton for the entire RDA process.
  *
@@ -66,10 +67,10 @@ export function getPool(): Pool {
 
     // Log connection errors instead of crashing
     _pool.on('error', (err) => {
-      console.error('⚠️  Unexpected database pool error:', err.message);
+      logger.error(`⚠️  Unexpected database pool error: ${err.message}`);
     });
 
-    console.log('🗄️  Database pool created (shared singleton)');
+    logger.info('🗄️  Database pool created (shared singleton)');
   }
   return _pool;
 }
@@ -78,6 +79,6 @@ export async function closePool(): Promise<void> {
   if (_pool) {
     await _pool.end();
     _pool = null;
-    console.log('🗄️  Database pool closed');
+    logger.info('🗄️  Database pool closed');
   }
 }

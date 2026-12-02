@@ -1,3 +1,4 @@
+import logger from '../logger';
 import nodemailer from 'nodemailer';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 
@@ -33,7 +34,7 @@ export class EmailNotifier {
     this.toAddress = process.env.ALERT_EMAIL || 'alerts@example.com';
 
     if (!smtpConfig.user || !smtpConfig.password) {
-      console.warn('⚠️  Email not configured');
+      logger.warn('⚠️  Email not configured');
       return;
     }
 
@@ -54,7 +55,7 @@ export class EmailNotifier {
       },
     });
 
-    console.log('📧 Email Notifier initialized');
+    logger.info('📧 Email Notifier initialized');
   }
 
   /**
@@ -318,15 +319,15 @@ export class EmailNotifier {
    */
   private async send(mailOptions: any): Promise<void> {
     if (!this.transporter) {
-      console.log('⚠️  Email not configured, skipping');
+      logger.info('⚠️  Email not configured, skipping');
       return;
     }
 
     try {
       await this.transporter.sendMail(mailOptions);
-      console.log(`✅ Email sent to ${mailOptions.to}`);
+      logger.info(`✅ Email sent to ${mailOptions.to}`);
     } catch (error: any) {
-      console.error('❌ Failed to send email:', error.message);
+      logger.error('❌ Failed to send email:', error.message);
       throw error;
     }
   }
@@ -341,10 +342,10 @@ export class EmailNotifier {
 
     try {
       await this.transporter.verify();
-      console.log('✅ Email configuration verified');
+      logger.info('✅ Email configuration verified');
       return true;
     } catch (error) {
-      console.error('❌ Email test failed:', error);
+      logger.error(`❌ Email test failed: ${error}`);
       return false;
     }
   }

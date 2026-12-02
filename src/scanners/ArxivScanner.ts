@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { Discovery } from '../types/index.js';
 
 interface ArxivEntry {
@@ -20,11 +21,11 @@ export class ArxivScanner {
   private baseUrl = 'http://export.arxiv.org/api/query';
 
   constructor() {
-    console.log('📚 ArXiv Scanner initialized');
+    logger.info('📚 ArXiv Scanner initialized');
   }
 
   async searchByKeywords(keywords: string[], maxResults: number = 20): Promise<Discovery[]> {
-    console.log(`📚 Searching ArXiv for: ${keywords.join(', ')}`);
+    logger.info(`📚 Searching ArXiv for: ${keywords.join(', ')}`);
 
     const discoveries: Discovery[] = [];
 
@@ -55,16 +56,16 @@ export class ArxivScanner {
           });
         }
 
-        console.log(`   ✅ Keyword "${keyword}": ${entries.length} papers`);
+        logger.info(`   ✅ Keyword "${keyword}": ${entries.length} papers`);
 
         await this.sleep(3000);
 
       } catch (error: any) {
-        console.error(`   ❌ Error searching "${keyword}":`, error.message);
+        logger.error(`   ❌ Error searching "${keyword}":`, error.message);
       }
     }
 
-    console.log(`📚 ArXiv search complete: ${discoveries.length} papers found`);
+    logger.info(`📚 ArXiv search complete: ${discoveries.length} papers found`);
     return discoveries;
   }
 
@@ -72,7 +73,7 @@ export class ArxivScanner {
     const categories = config.categories || ['cs.AI', 'cs.SE', 'cs.LG'];
     const maxResults = config.maxResults || 10;
 
-    console.log(`📚 Scanning ArXiv categories: ${categories.join(', ')}`);
+    logger.info(`📚 Scanning ArXiv categories: ${categories.join(', ')}`);
 
     const discoveries: Discovery[] = [];
 
@@ -103,16 +104,16 @@ export class ArxivScanner {
           });
         }
 
-        console.log(`   ✅ Category "${category}": ${entries.length} papers`);
+        logger.info(`   ✅ Category "${category}": ${entries.length} papers`);
 
         await this.sleep(3000);
 
       } catch (error: any) {
-        console.error(`   ❌ Error scanning "${category}":`, error.message);
+        logger.error(`   ❌ Error scanning "${category}":`, error.message);
       }
     }
 
-    console.log(`📚 Category scan complete: ${discoveries.length} papers found`);
+    logger.info(`📚 Category scan complete: ${discoveries.length} papers found`);
     return discoveries;
   }
 

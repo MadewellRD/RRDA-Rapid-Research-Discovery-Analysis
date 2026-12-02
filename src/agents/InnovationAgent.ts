@@ -1,3 +1,4 @@
+import logger from '../logger';
 /**
  * Innovation Agent
  * 
@@ -71,9 +72,9 @@ export class InnovationAgent {
    */
   async run(): Promise<ProjectProposal | null> {
     const cycleStart = Date.now();
-    console.log('\n' + '='.repeat(70));
-    console.log('INNOVATION AGENT — Creative Synthesis Cycle');
-    console.log('='.repeat(70));
+    logger.info('\n' + '='.repeat(70));
+    logger.info('INNOVATION AGENT — Creative Synthesis Cycle');
+    logger.info('='.repeat(70));
 
     try {
       // 1. Gather recent intelligence
@@ -82,39 +83,39 @@ export class InnovationAgent {
         : 24; // First run: look back 24h
       
       const discoveries = await this.getRecentDiscoveries(Math.ceil(lookbackHours));
-      console.log(`[INTEL] ${discoveries.length} discoveries in last ${Math.ceil(lookbackHours)}h`);
+      logger.info(`[INTEL] ${discoveries.length} discoveries in last ${Math.ceil(lookbackHours)}h`);
 
       if (discoveries.length < 3) {
-        console.log('[INTEL] Insufficient data for synthesis — waiting for more intelligence');
+        logger.info('[INTEL] Insufficient data for synthesis — waiting for more intelligence');
         this.lastRunAt = new Date();
         return null;
       }
 
       // 2. Cluster by theme
       const clusters = await this.clusterDiscoveries(discoveries);
-      console.log(`[CLUSTER] ${clusters.length} thematic clusters identified`);
+      logger.info(`[CLUSTER] ${clusters.length} thematic clusters identified`);
       for (const c of clusters) {
-        console.log(`   ${c.theme} (${c.discoveries.length} signals)`);
+        logger.info(`   ${c.theme} (${c.discoveries.length} signals)`);
       }
 
       // 3. Creative synthesis — the core innovation step
       const proposal = await this.synthesizeProposal(clusters, discoveries);
       if (!proposal) {
-        console.log('[SYNTHESIS] No novel concept identified this cycle');
+        logger.info('[SYNTHESIS] No novel concept identified this cycle');
         this.lastRunAt = new Date();
         return null;
       }
 
-      console.log(`[PROPOSAL] "${proposal.name}"`);
-      console.log(`   Problem: ${proposal.problemStatement}`);
-      console.log(`   Users: ${proposal.targetUsers}`);
-      console.log(`   Novelty: ${proposal.noveltyScore}/10`);
-      console.log(`   Capabilities: ${proposal.capabilities.join(', ')}`);
+      logger.info(`[PROPOSAL] "${proposal.name}"`);
+      logger.info(`   Problem: ${proposal.problemStatement}`);
+      logger.info(`   Users: ${proposal.targetUsers}`);
+      logger.info(`   Novelty: ${proposal.noveltyScore}/10`);
+      logger.info(`   Capabilities: ${proposal.capabilities.join(', ')}`);
 
       // 4. Novelty check — skip if too similar to recent proposals
       const isDuplicate = await this.checkDuplicate(proposal);
       if (isDuplicate) {
-        console.log('[NOVELTY] Too similar to recent proposal — skipping');
+        logger.info('[NOVELTY] Too similar to recent proposal — skipping');
         this.lastRunAt = new Date();
         return null;
       }
@@ -122,19 +123,19 @@ export class InnovationAgent {
       // 5. Store proposal
       const proposalId = await this.storeProposal(proposal);
       proposal.id = proposalId;
-      console.log(`[STORED] Proposal #${proposalId}`);
+      logger.info(`[STORED] Proposal #${proposalId}`);
 
       await this.notifyProposal(proposal).catch(() => {});
 
       const elapsed = ((Date.now() - cycleStart) / 1000).toFixed(1);
-      console.log(`[COMPLETE] Innovation cycle finished in ${elapsed}s`);
-      console.log('='.repeat(70));
+      logger.info(`[COMPLETE] Innovation cycle finished in ${elapsed}s`);
+      logger.info('='.repeat(70));
 
       this.lastRunAt = new Date();
       return proposal;
 
     } catch (err: any) {
-      console.error(`[ERROR] Innovation cycle failed: ${err.message}`);
+      logger.error(`[ERROR] Innovation cycle failed: ${err.message}`);
       this.lastRunAt = new Date();
       return null;
     }
@@ -190,7 +191,7 @@ Return ONLY valid JSON — no markdown, no backticks:
     try {
       parsed = JSON.parse(raw.replace(/```json|```/g, '').trim());
     } catch {
-      console.error('[CLUSTER] Failed to parse LLM response:', raw.substring(0, 200));
+      logger.error(`[CLUSTER] Failed to parse LLM response: ${raw.substring(0, 200)}`);
       return [];
     }
 
@@ -270,12 +271,12 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
     try {
       parsed = JSON.parse(raw.replace(/```json|```/g, '').trim());
     } catch {
-      console.error('[SYNTHESIS] Failed to parse LLM response:', raw.substring(0, 200));
+      logger.error(`[SYNTHESIS] Failed to parse LLM response: ${raw.substring(0, 200)}`);
       return null;
     }
 
     if (parsed.skip) {
-      console.log(`[SYNTHESIS] Skipped: ${parsed.reason}`);
+      logger.info(`[SYNTHESIS] Skipped: ${parsed.reason}`);
       return null;
     }
 
@@ -336,7 +337,7 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
         [`[${embedding.join(',')}]`]
       );
       if (result.rows.length > 0 && result.rows[0].similarity > 0.85) {
-        console.log(`[NOVELTY] Vector similarity ${result.rows[0].similarity.toFixed(3)} with "${result.rows[0].name}"`);
+        logger.info(`[NOVELTY] Vector similarity ${result.rows[0].similarity.toFixed(3)} with "${result.rows[0].name}"`);
         return true;
       }
       return false;

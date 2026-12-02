@@ -1,3 +1,4 @@
+import logger from '../logger';
 import { Pool } from 'pg';
 import { Discovery } from '../types/index.js';
 import { getPool } from '../database/pool.js';
@@ -29,7 +30,7 @@ export class ReportGenerator {
 
   constructor() {
     this.pool = getPool();
-    console.log('📊 Report Generator initialized');
+    logger.info('📊 Report Generator initialized');
   }
 
   /**
@@ -230,7 +231,7 @@ export class ReportGenerator {
     _threats: Discovery[],
     _opportunities: Discovery[]
   ): number {
-    console.warn(
+    logger.warn(
       '[ReportGenerator] calculateCostSavings: no real cost model is configured; ' +
         'returning 0 instead of the previous hardcoded fake multipliers.'
     );

@@ -1,3 +1,4 @@
+import logger from '../logger';
 /**
  * CLI runner for individual scanners.
  *
@@ -25,7 +26,7 @@ import { closePool } from '../database/pool.js';
 const scanner = process.argv[2]?.toLowerCase();
 
 if (!scanner || !['github', 'hn', 'reddit', 'arxiv', 'all'].includes(scanner)) {
-  console.error('Usage: npx tsx src/scanners/run.ts <github|hn|reddit|arxiv|all>');
+  logger.error('Usage: npx tsx src/scanners/run.ts <github|hn|reddit|arxiv|all>');
   process.exit(1);
 }
 
@@ -33,7 +34,7 @@ async function run() {
   const core = new RDACore();
   const discoveries: any[] = [];
 
-  console.log(`\n🔍 Running ${scanner} scanner...\n`);
+  logger.info(`\n🔍 Running ${scanner} scanner...\n`);
 
   if (scanner === 'github' || scanner === 'all') {
     const gh = new GitHubScanner();
@@ -41,7 +42,7 @@ async function run() {
       languages: ['typescript', 'javascript', 'python'],
       since: 'daily',
     });
-    console.log(`✅ GitHub: ${results.length} repos`);
+    logger.info(`✅ GitHub: ${results.length} repos`);
     discoveries.push(...results);
   }
 
@@ -50,7 +51,7 @@ async function run() {
     const frontPage = await hn.scanFrontPage({ minScore: 50 });
     const showHN = await hn.scanShowHN(30);
     const results = [...frontPage, ...showHN];
-    console.log(`✅ HN: ${results.length} stories`);
+    logger.info(`✅ HN: ${results.length} stories`);
     discoveries.push(...results);
   }
 
@@ -60,7 +61,7 @@ async function run() {
       subreddits: ['programming', 'machinelearning'],
       minScore: 100,
     });
-    console.log(`✅ Reddit: ${results.length} posts`);
+    logger.info(`✅ Reddit: ${results.length} posts`);
     discoveries.push(...results);
   }
 
@@ -70,31 +71,31 @@ async function run() {
       categories: ['cs.AI', 'cs.LG', 'cs.SE'],
       maxResults: 20,
     });
-    console.log(`✅ ArXiv: ${results.length} papers`);
+    logger.info(`✅ ArXiv: ${results.length} papers`);
     discoveries.push(...results);
   }
 
   // Assess and store
-  console.log(`\n📊 Assessing ${discoveries.length} discoveries...\n`);
+  logger.info(`\n📊 Assessing ${discoveries.length} discoveries...\n`);
 
   let stored = 0;
   for (const discovery of discoveries) {
     try {
       const assessment = await core.assessIntelligence(discovery);
       const id = await core.storeDiscovery(discovery, assessment);
-      console.log(`   💾 #${id} [${assessment.level}] ${discovery.title}`);
+      logger.info(`   💾 #${id} [${assessment.level}] ${discovery.title}`);
       stored++;
     } catch (err: any) {
-      console.error(`   ⚠️  Failed: ${err.message}`);
+      logger.error(`   ⚠️  Failed: ${err.message}`);
     }
   }
 
-  console.log(`\n✅ Done — ${stored}/${discoveries.length} stored\n`);
+  logger.info(`\n✅ Done — ${stored}/${discoveries.length} stored\n`);
 
   await closePool();
 }
 
 run().catch((err) => {
-  console.error('Fatal:', err);
+  logger.error('Fatal:', err);
   process.exit(1);
 });
