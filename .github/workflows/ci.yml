@@ -26,6 +26,9 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Dependency vulnerability scan
+        run: npm audit --audit-level=high
+
       - name: Build TypeScript
         run: npm run build
 
@@ -55,4 +58,8 @@ jobs:
 
       - name: Build dashboard
         run: npm run build
+        working-directory: dashboard
+
+      - name: Dependency vulnerability scan
+        run: npm audit --audit-level=high
         working-directory: dashboard
