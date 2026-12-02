@@ -9,6 +9,7 @@ async function main() {
   const discoveries = [
     {
       source: 'github',
+      source_id: '987654321',
       url: 'https://github.com/example/agent-orchestrator',
       title: 'Agent Orchestrator for CI Workflows',
       description: 'A multi-agent pipeline for code review, test repair, and deployment checks.',
@@ -19,6 +20,7 @@ async function main() {
     },
     {
       source: 'hackernews',
+      source_id: '40000001',
       url: 'https://news.ycombinator.com/item?id=40000001',
       title: 'Teams are replacing brittle CI glue with policy-driven delivery automation',
       description: 'Discussion about governance, policy, and visibility in engineering automation stacks.',
@@ -29,6 +31,7 @@ async function main() {
     },
     {
       source: 'arxiv',
+      source_id: '2501.00001',
       url: 'https://arxiv.org/abs/2501.00001',
       title: 'Repository-Scale Evaluation for Autonomous Engineering Agents',
       description: 'Research on evaluating software agents against large, real-world repositories.',
@@ -52,7 +55,7 @@ async function main() {
                      metadata = EXCLUDED.metadata`,
       [
         discovery.source,
-        discovery.url,
+        discovery.source_id,
         discovery.url,
         discovery.title,
         discovery.description,
