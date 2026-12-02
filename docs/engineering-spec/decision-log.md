@@ -327,3 +327,23 @@ Committed as `a3b9fa8` on `gl/gl-11-admin-rate-limiting`, opened as PR #38 (`htt
 **Reversibility.** Reversible. Single middleware addition; removable without touching the admin limiter or any route handler.
 
 **Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if non-admin traffic patterns in production show the 100 req/min ceiling is too tight for a legitimate client, revisit the limit with real traffic data rather than guessing a new number.
+
+## DEC-20261202-011
+
+**RRDA component and decision statement.** `src/notifiers/EmailNotifier.ts`, `.env.example`, `README.md`. Make `secure`/`requireTLS` on the SMTP transporter configurable via `SMTP_SECURE` instead of hardcoded `false`, and document `EMAIL_FROM_NAME`/`SMTP_SECURE`/SMTP configuration generally, closing GL-16's acceptance gate.
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible (three-file change, no schema or contract change, backward compatible: unset `SMTP_SECURE` preserves the prior hardcoded-false behavior plus a new STARTTLS safeguard). No declared tolerance band exceeded.
+
+**Framework basis.** DevOps/SRE change management (hardening a previously-unconditional insecure default without changing external contracts) plus PMBOK 7 Delivery performance domain (closing backlog item to full acceptance criteria, env/docs included).
+
+**Ground truth queried.** Full read of `src/notifiers/EmailNotifier.ts` confirming `fromName` already read `EMAIL_FROM_NAME` from the environment (code was ahead of docs) but the transporter hardcoded `secure: false` unconditionally with no `requireTLS`. Full read of `.env.example`'s email section confirming neither `EMAIL_FROM_NAME` nor `SMTP_SECURE` were present. `README.md` searched for "smtp" and "Environment Variables" confirming the existing variable table had a bare `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD` row with no `SMTP_SECURE` or TLS-behavior documentation. `tracker.json`'s GL-16 acceptance text confirmed the four required items.
+
+**Action.** Added optional `secure` field to `EmailConfig`; default config builder reads `SMTP_SECURE === 'true'` (default `false`, preserving prior behavior when unset). When `secure` is `false` and port is `587`, `requireTLS: true` is now forced on the nodemailer transporter options, so a server that doesn't support the STARTTLS upgrade fails the connection rather than silently falling back to plaintext with credentials on it. Added `SMTP_SECURE` and `EMAIL_FROM_NAME` to `.env.example` with explanatory comments. Added a dedicated "SMTP configuration" section to `README.md` covering every SMTP-related variable, defaults, and the `requireTLS` behavior, linked from the existing variable table row.
+
+Verified via `npm run build` (tsc, exit 0) and genuine construction of the compiled `EmailNotifier` against nodemailer's own `transporter.options` (no mocking of nodemailer internals) across four cases: `secure=false`+port 587 -> `requireTLS=true`; `secure=true`+port 465 -> `requireTLS` unset; `secure` unset+port 587 -> defaults to `secure=false`, `requireTLS=true`; `secure=false`+port 25 -> `requireTLS` unset (gate scopes the forced requirement to port 587 only). All four matched expectation.
+
+Committed as `9dd6db7` on `gl/gl-16-email-notifier-security`, opened as PR #39 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pull/39`), squash-merged, branch deleted, fast-forwarding `main` from `086915a` to `6095d63`. CI: Backend pass (1m24s), Frontend pass (1m1s) — Frontend's "Build dashboard" step ran its normal duration; confirmed via `gh run view --json status,conclusion,jobs` that it was genuinely executing, not stalled, before continuing to wait.
+
+**Reversibility.** Reversible. Behavior is backward compatible when `SMTP_SECURE` is unset; the change is additive (new optional config field, new conditional transporter option) with no removal of existing functionality.
+
+**Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if a production SMTP provider is adopted that uses a non-standard port with STARTTLS (neither 465 nor 587), the `requireTLS` condition should be revisited to cover that port explicitly rather than leaving it unprotected by the hardcoded `=== 587` check.
