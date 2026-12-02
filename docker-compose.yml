@@ -9,6 +9,12 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rda_user -d rda_intelligence"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
 
   api:
     build: .
@@ -30,7 +36,35 @@ services:
       retries: 5
       start_period: 10s
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+
+  scheduler:
+    build: .
+    command: ["npm", "run", "start:scheduler"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://rda_user:rda_password@postgres:5432/rda_intelligence}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      BITNET_BASE_URL: ${BITNET_BASE_URL:-http://host.docker.internal:8080/v1}
+      BITNET_MODEL: ${BITNET_MODEL:-bitnet-b1.58-2B-4T}
+      GITHUB_TOKEN_1: ${GITHUB_TOKEN_1:-}
+      GITHUB_TOKEN_2: ${GITHUB_TOKEN_2:-}
+      GITHUB_USERNAME_1: ${GITHUB_USERNAME_1:-}
+      GITHUB_USERNAME_2: ${GITHUB_USERNAME_2:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-RRDA Intelligence}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      CLONES_DIRECTORY: ${CLONES_DIRECTORY:-./clones}
+      MAX_CLONE_SIZE_MB: ${MAX_CLONE_SIZE_MB:-500}
+      CLONE_RETENTION_HOURS: ${CLONE_RETENTION_HOURS:-4}
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   web:
     build: ./dashboard
