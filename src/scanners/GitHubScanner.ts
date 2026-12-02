@@ -16,6 +16,7 @@ export class GitHubScanner {
   private octokit: Octokit;
   private accountIndex: number = 0;
   private accounts: Array<{ token: string; username: string }>;
+  private enabled: boolean;
 
   constructor() {
     // Multi-account support for rate limit distribution
@@ -31,8 +32,17 @@ export class GitHubScanner {
     ].filter(account => account.token && account.username);
 
     if (this.accounts.length === 0) {
-      throw new Error('No GitHub tokens configured');
+      this.enabled = false;
+      console.warn(
+        '⚠️  GitHubScanner disabled: no GitHub tokens configured. ' +
+        'Set GITHUB_TOKEN_1 (and GITHUB_USERNAME_1) in your environment to enable GitHub scanning.'
+      );
+      // Unauthenticated client, never called while disabled; keeps the field typed.
+      this.octokit = new Octokit({});
+      return;
     }
+
+    this.enabled = true;
 
     // Start with first account
     this.octokit = new Octokit({
@@ -82,6 +92,11 @@ export class GitHubScanner {
    * Scan GitHub trending repositories
    */
   async scanTrending(config: GitHubScanConfig['trending'] = {}): Promise<Discovery[]> {
+    if (!this.enabled) {
+      console.warn('⚠️  GitHubScanner.scanTrending skipped: no GitHub tokens configured.');
+      return [];
+    }
+
     console.log('📊 Scanning GitHub trending repositories...');
 
     const discoveries: Discovery[] = [];
@@ -156,6 +171,11 @@ export class GitHubScanner {
    * Search GitHub by keywords
    */
   async searchByKeywords(keywords: string[], minStars: number = 10): Promise<Discovery[]> {
+    if (!this.enabled) {
+      console.warn('⚠️  GitHubScanner.searchByKeywords skipped: no GitHub tokens configured.');
+      return [];
+    }
+
     console.log(`🔍 Searching GitHub for keywords: ${keywords.join(', ')}`);
 
     const discoveries: Discovery[] = [];
