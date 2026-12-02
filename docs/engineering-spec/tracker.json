@@ -461,15 +461,15 @@
       "id": "GL-28",
       "title": "Fix vite.config cacheDir and add proxy",
       "sprint": 6,
-      "status": "pending",
+      "status": "done",
       "severity": "MED",
       "gaps": [36, 37],
       "branch": "gl/gl-28-vite-config",
       "acceptance": [
-        "vite.config.ts removes /tmp/rrda-vite-cache hardcoded cacheDir",
-        "vite.config.ts adds server.proxy routing /api to http://localhost:4000",
-        "dashboard/.env.example documents VITE_RRDA_API_URL",
-        "npm run dev in dashboard/ connects to backend without manual env"
+        "vite.config.ts removes /tmp/rrda-vite-cache hardcoded cacheDir -- DONE, merged 9db1b6c",
+        "vite.config.ts adds server.proxy routing /api to http://localhost:4000 -- DONE, changeOrigin:true, merged 9db1b6c",
+        "dashboard/.env.example documents VITE_RRDA_API_URL -- DONE, merged 9db1b6c",
+        "npm run dev in dashboard/ connects to backend without manual env -- DONE, confirmed App.tsx:86 already defaults VITE_RRDA_API_URL to http://localhost:4000 when unset, merged 9db1b6c"
       ],
       "depends_on": ["GL-01"],
       "blocked_on": null

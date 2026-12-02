@@ -547,4 +547,20 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Reversibility.** Reversible. Compiler-option and import-path changes only; revert via git revert if a regression surfaces.
 
-**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 6 remaining: GL-28, GL-45.
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 6 remaining: GL-28, GL-45.
+
+## DEC-20261202-022
+
+**RRDA component and decision statement.** `dashboard/vite.config.ts`: remove the hardcoded `/tmp/rrda-vite-cache` cacheDir and add `server.proxy` for `/api`, closing GL-28, as of commit `9db1b6c` on `main`. Closes Sprint 6 (GL-18, GL-21, GL-22, GL-24, GL-25, GL-27(blocked), GL-33, GL-40, GL-45, GL-28 all resolved or explicitly blocked).
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible (dev-server config and a new documentation file, no production code path touched). Inside Sprint 6 scope baseline; no schedule/scope/risk tolerance band breached.
+
+**Framework basis.** ITIL 4 change enablement (standard classification) for a dev-tooling configuration fix; DevOps/SRE change management (rollback-first bias) for keeping the change to exactly the three acceptance-gate items rather than broadening scope.
+
+**Ground truth queried.** `dashboard/vite.config.ts` (confirmed hardcoded Linux-only `cacheDir`, no `server.proxy` block). `dashboard/src/App.tsx:86` (confirmed `VITE_RRDA_API_URL` already read with a `http://localhost:4000` fallback -- establishing the acceptance gate's "connects without manual env" clause was already true by design, not something this change needed to create). No existing `dashboard/.env.example`. `npm run build` (dashboard, exit 0, 17 modules, 173ms) and `npm test` (15/15 passing, 5 test files) both before and after. GitHub Actions CI on PR #50 (`gh pr checks 50`): Backend pass (1m35s), Frontend pass (1m4s) -- confirmed via direct runner-state check (`gh api .../actions/runners`, single self-hosted Windows runner "rrda-devbox", online, serializing both jobs) that an unusually long `pending 0` stretch was queue depth, not a stalled or offline runner. All as of 2026-12-02.
+
+**Action.** Removed `cacheDir`. Added `server.proxy['/api'] -> http://localhost:4000` (`changeOrigin: true`). Added `dashboard/.env.example` documenting `VITE_RRDA_API_URL`. Branch `gl/gl-28-vite-config`, commit `e909bc7`, PR #50, CI green, merged via `gh pr merge 50 --merge --delete-branch`, main advanced `c6d1aa3..9db1b6c`, branch deleted.
+
+**Reversibility.** Reversible. Dev-tooling config and a new doc file; revert via git revert if a regression surfaces.
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: Sprint 6 is now fully closed. GL-27 remains explicitly blocked on GL-04/pgvector (Sprint 7). Next: Sprint 7 (GL-04, GL-09, GL-10, GL-17, GL-20, GL-32, GL-44), under the standing one-agent delegated authority.
