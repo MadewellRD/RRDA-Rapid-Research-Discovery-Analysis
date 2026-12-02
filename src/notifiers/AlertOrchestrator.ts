@@ -1,7 +1,7 @@
 import { SlackNotifier } from './SlackNotifier.js';
 import { EmailNotifier } from './EmailNotifier.js';
 import { ReportGenerator } from './ReportGenerator.js';
-import { Discovery } from '../types/index.js';
+import { Discovery, IntelligenceLevel } from '../types/index.js';
 import { getPool } from '../database/pool.js';
 import { Pool } from 'pg';
 
@@ -23,7 +23,7 @@ export class AlertOrchestrator {
   /**
    * Process new discovery and send appropriate alerts
    */
-  async processDiscovery(discovery: Discovery, assessment: any): Promise<void> {
+  async processDiscovery(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
     // Store alert in database
     await this.logAlert('discovery', discovery.id || null, {
       level: assessment.level,
@@ -41,7 +41,7 @@ export class AlertOrchestrator {
   /**
    * Send critical threat alert (immediate)
    */
-  private async sendCriticalAlert(discovery: Discovery, assessment: any): Promise<void> {
+  private async sendCriticalAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
     console.log(`🚨 Sending CRITICAL alert for: ${discovery.title}`);
 
     // Send to Slack immediately
@@ -56,7 +56,7 @@ export class AlertOrchestrator {
   /**
    * Send high priority alert
    */
-  private async sendHighPriorityAlert(discovery: Discovery, assessment: any): Promise<void> {
+  private async sendHighPriorityAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
     console.log(`⚠️  Sending HIGH priority alert for: ${discovery.title}`);
 
     // Send to Slack

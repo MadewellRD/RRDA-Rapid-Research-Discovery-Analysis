@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { Discovery } from '../types/index.js';
+import { Discovery, IntelligenceLevel } from '../types/index.js';
 
 export interface EmailConfig {
   host: string;
@@ -109,7 +109,7 @@ export class EmailNotifier {
   /**
    * Send critical alert email
    */
-  async sendCriticalAlert(discovery: Discovery, assessment: any): Promise<void> {
+  async sendCriticalAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
     const html = `
 <!DOCTYPE html>
 <html>

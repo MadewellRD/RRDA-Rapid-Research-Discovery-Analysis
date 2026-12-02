@@ -1,4 +1,4 @@
-import { Discovery } from '../types/index.js';
+import { Discovery, IntelligenceLevel } from '../types/index.js';
 
 export interface SlackAlert {
   type: 'critical' | 'high' | 'daily_digest' | 'weekly_report';
@@ -74,7 +74,7 @@ export class SlackNotifier {
   /**
    * Send high priority alert
    */
-  async sendHighPriorityAlert(discovery: Discovery, assessment: any): Promise<void> {
+  async sendHighPriorityAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
     const message = {
       text: '⚠️ High Priority Discovery',
       blocks: [
