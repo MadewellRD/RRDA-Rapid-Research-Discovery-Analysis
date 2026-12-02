@@ -89,3 +89,16 @@ pm audit fix --force rather than documenting them as exceptions.
 - **Reversibility**: Reversible. Single middleware addition; revert via git revert if a regression surfaces.
 - **Owner and review trigger**: Will. Reopens if legitimate admin traffic patterns exceed 20 req/min and need a higher ceiling, or if a future admin endpoint is added outside `/api/v1/admin/*` and needs the same protection explicitly.
 - **Note on CI delay**: the self-hosted runner (`rrda-devbox`) was found wedged during this PR's CI run -- reported `busy: true` via the GitHub API while this PR's and four Dependabot PRs' workflow runs sat `queued` for periods ranging from minutes to over 3 hours. Service-level restart required elevated access not available to this session; resolved once Will restarted the runner service directly on the box. No code or workflow change was needed -- flagging here as an operational gap (no automated stale-runner detection/alerting) worth a follow-up GL item if it recurs.
+
+---
+
+## DEC-20261201-005
+
+- **RRDA component and decision statement**: GL-42 (Add security headers via helmet). Apply `helmet` middleware globally in `createApp()`, ahead of cors/json, with explicit CSP directives (default-src/script-src/style-src/img-src/object-src/frame-ancestors) and `frameguard: { action: 'deny' }` set to match the CSP's frame-ancestors none.
+- **Tier and tolerance basis**: Tier 1, Normal. Reversible application-layer change, no production/personnel/budget/compliance dimension, inside Sprint 2 scope baseline (tracker already scoped GL-42 at SHIP severity with this exact acceptance gate).
+- **Framework basis**: ITIL 4 change enablement for classification; DevOps/SRE change management (defense-in-depth, blast-radius limiting) for applying headers globally rather than per-route, and for choosing explicit frameguard: deny over helmet's SAMEORIGIN default so the header matches the stricter CSP directive already declared.
+- **Ground truth queried**: local repo state via nMCP execute (`npm test`, `npm run build`, `npm run lint`, `npm audit --audit-level=high`), GitHub Actions CI on PR #27 (`gh pr checks 27`), GitHub Actions self-hosted runner state (`gh api .../actions/runners`, `gh run list`) as of 2026-12-02.
+- **Action**: PR #27 (`gl/gl-42-helmet` -> `main`) squash-merged to `17e0d01`. Adds `helmet` dependency; a 4-test integration suite (`src/__tests__/securityHeaders.test.ts`) verifying CSP directives, X-Frame-Options: DENY, X-Content-Type-Options: nosniff, and that headers apply across both public and admin routes.
+- **Reversibility**: Reversible. Single middleware addition; revert via git revert if a regression surfaces.
+- **Owner and review trigger**: Will. Reopens if a future frontend integration needs a CSP directive loosened (e.g. an external script/style source), or if the dashboard's own asset loading is found to violate the current policy.
+- **Note on CI queue depth**: this PR's run queued behind 7 other runs (the GL-36 tracker/decision-log push plus 6 Dependabot PRs) that had backed up on the single self-hosted runner during the DEC-004 wedge/restart. This was verified via `gh run list` to be serial queue depth with the runner actively progressing (one run completed mid-wait), not a repeat of the DEC-004 wedge -- no intervention was needed, confirming the recurrence DEC-004 flagged did not happen this time.
