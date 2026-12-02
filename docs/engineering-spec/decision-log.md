@@ -581,4 +581,22 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Reversibility.** Reversible. Both migrations carry explicit `down` paths (the index migration drops the index; the extension migration's `down` is an intentional no-op, since dropping the extension would cascade-drop the `vector` column type still in use). Revert via git revert plus `npm run db:migrate:down` if a regression surfaces.
 
-**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: GL-27 (blocked on GL-05, GL-04) should be re-opened and its live-DB acceptance items re-verified now that GL-04 has landed. Sprint 7 remaining: GL-09, GL-10, GL-17, GL-20, GL-32, GL-44.
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: GL-27 (blocked on GL-05, GL-04) should be re-opened and its live-DB acceptance items re-verified now that GL-04 has landed. Sprint 7 remaining: GL-09, GL-10, GL-17, GL-20, GL-32, GL-44.
+
+## DEC-20261202-024
+
+**RRDA component and decision statement.** Re-verification only, no code change: GL-27's two live-DB acceptance items, blocked since Sprint 5 on GL-04/pgvector, re-exercised against the full `docker-compose` stack now that GL-04 has landed. Closes GL-27 (no new commit; its code fix merged earlier at `dff113e`).
+
+**Tier and tolerance basis.** Tier 0, Standard. Re-running an existing, already-merged fix's acceptance checks against now-unblocked infrastructure; no code or config change in this item. Inside Sprint 7 scope baseline.
+
+**Framework basis.** ITIL 4 change enablement (standard classification) -- this is acceptance-gate verification of prior work, not a new change. DevOps/SRE change management (rollback-first bias) in using the full `docker-compose` stack rather than a throwaway container, since GL-27's acceptance items specifically require the dashboard-facing API path, not just the database layer GL-04 verified directly.
+
+**Ground truth queried.** `docker compose up -d postgres` (now `pgvector/pgvector:pg16` per GL-04) then `npm run db:migrate` against it: all 4 migrations applied clean (previously failed 42704 on this exact path before GL-04). `npm run seed:demo`: exit 0. `psql` direct query confirmed exactly 3 rows in `discoveries` with distinct `source_id` values, no constraint violations. `docker compose up -d --build api web`: both built and started, `api`'s `/health` returned `{"status":"degraded","checks":{"database":"ready",...}}` (degraded only on `llm: missing_configuration`, expected with no OpenAI key in this throwaway env; database check is the relevant one and is "ready"). `dashboard/src/App.tsx:376`: confirmed `IntelligenceView` calls `/api/v1/discoveries` with no default filters. Direct `GET http://localhost:4000/api/v1/discoveries`: 200, `total: 3`, `items` containing all 3 seeded titles -- the same endpoint and response shape the dashboard view consumes, confirming the data is visible there without needing a full browser render. All as of 2026-12-02.
+
+**Action.** No code change. Tracker updated: both previously-blocked acceptance lines annotated DONE with the re-verification evidence, `status` -> `done`, `blocked_on` -> `null`. Compose stack (`postgres`, `api`, `web`) stopped after verification via `docker compose stop` (containers retained, not removed, per this environment's no-delete invariant).
+
+**Notable findings.** None beyond GL-04's own findings (DEC-023), which this item's successful re-run confirms were the complete fix -- no further pgvector-adjacent issue surfaced at the seed/API layer.
+
+**Reversibility.** N/A (no code change; a verification record).
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-09, GL-10, GL-17, GL-20, GL-32, GL-44.

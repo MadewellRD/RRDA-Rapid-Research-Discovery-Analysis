@@ -445,17 +445,17 @@
       "id": "GL-27",
       "title": "Fix seed-demo source_id bug",
       "sprint": 5,
-      "status": "blocked",
+      "status": "done",
       "severity": "MED",
       "gaps": [35],
       "branch": "gl/gl-27-seed-demo",
       "acceptance": [
         "seed-demo.ts passes proper unique source ID string as $2 -- DONE, merged dff113e",
-        "npm run seed-demo inserts 3 clean rows without constraint violations -- BLOCKED on GL-04",
-        "Seeded data visible in dashboard discoveries view -- BLOCKED on GL-04"
+        "npm run seed-demo inserts 3 clean rows without constraint violations -- DONE, re-verified against full docker-compose stack (pgvector/pgvector:pg16 postgres) post-GL-04, exit 0, 3 rows confirmed via psql",
+        "Seeded data visible in dashboard discoveries view -- DONE, re-verified post-GL-04: GET /api/v1/discoveries (the exact endpoint dashboard/src/App.tsx:376's IntelligenceView calls, no default filters) returned all 3 seeded rows"
       ],
       "depends_on": ["GL-05", "GL-04"],
-      "blocked_on": "GL-04: pgvector extension never created in initial migration (only commented); db:migrate fails 42704 \"type vector does not exist\" on a clean database, so the two live-DB acceptance items cannot be exercised until GL-04 lands."
+      "blocked_on": null
     },
     {
       "id": "GL-28",
