@@ -214,7 +214,7 @@
       "id": "GL-13",
       "title": "Remove duplicated InnovationAgent DDL",
       "sprint": 2,
-      "status": "pending",
+      "status": "done",
       "severity": "MED",
       "gaps": [14],
       "branch": "gl/gl-13-ddl-dedup",
