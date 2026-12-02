@@ -1,4 +1,5 @@
 import cors from 'cors';
+import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
 import { getPool } from '../database/pool.js';
@@ -270,6 +271,16 @@ export function createApp() {
   });
 
   // ─── Admin auth middleware ────────────────────────────────────────
+  // ──────────────────── Admin rate limiter ────────────────────
+  const adminRateLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests, please try again later.' },
+  });
+  app.use('/api/v1/admin', adminRateLimiter);
+
   app.use('/api/v1/admin', (req: Request, res: Response, next) => {
     const apiKey = process.env.API_KEY;
     if (!apiKey) {
