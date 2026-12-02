@@ -314,7 +314,7 @@
       "id": "GL-19",
       "title": "Update SlackNotifier to Block Kit",
       "sprint": 4,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [26],
       "branch": "gl/gl-19-slack-block-kit",

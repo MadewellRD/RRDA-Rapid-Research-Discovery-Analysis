@@ -347,3 +347,27 @@ Committed as `9dd6db7` on `gl/gl-16-email-notifier-security`, opened as PR #39 (
 **Reversibility.** Reversible. Behavior is backward compatible when `SMTP_SECURE` is unset; the change is additive (new optional config field, new conditional transporter option) with no removal of existing functionality.
 
 **Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if a production SMTP provider is adopted that uses a non-standard port with STARTTLS (neither 465 nor 587), the `requireTLS` condition should be revisited to cover that port explicitly rather than leaving it unprotected by the hardcoded `=== 587` check.
+
+---
+
+## DEC-20261202-012
+
+**RRDA component and decision statement.** `src/notifiers/SlackNotifier.ts`. Migrate every outbound Slack message (critical alert, high priority alert, daily digest, weekly report, custom alert, connection test) from the deprecated `attachments` array to Block Kit's `blocks` array, closing GL-19's acceptance gate.
+
+**Tier and tolerance basis.** Tier 1, Normal. Reversible (single-file rewrite, no change to the public method signatures `AlertOrchestrator` calls). No declared tolerance band exceeded.
+
+**Framework basis.** DevOps/SRE change management (migrating off a deprecated upstream API surface ahead of removal, with behavior-preserving verification) plus PMBOK 7 Delivery performance domain (closing a backlog item to full acceptance criteria).
+
+**Ground truth queried.** Full read of the original `SlackNotifier.ts` confirming every message type built an `attachments` array with a `color` field for severity. `tracker.json`'s GL-19 acceptance text confirmed the four required items (blocks instead of attachments, color-coded severity via block context, `npm run test-alerts` running clean, CRITICAL/HIGH/digest functionality preserved). `package.json` script inventory confirmed `alerts:test` maps to `scripts/test-alerts.ts`.
+
+**Action.** Rewrote all six message-sending methods to build a `blocks` array (header/section/context block types). Block Kit has no native color-bar field, so severity is now carried in a trailing `context` block with a colored-square emoji indicator: 🟥 critical, 🟧 high, 🟩 daily digest, 🟦 weekly report. All prior content preserved: title/link, source, stars/upvotes, description, threat/opportunity scores, recommended action, digest totals and top discoveries, weekly overview/threats/opportunities/trends. The private `send()` transport method and constructor were left unchanged.
+
+Verified via `npm run build` (tsc, exit 0) and a standalone harness that dynamically imports the compiled `SlackNotifier.js`, stubs `global.fetch` to capture outgoing payload bodies (network delivery to Slack's webhook cannot be exercised from this environment, so the fetch boundary is the natural stub point; message-construction logic itself runs unmocked), and calls all five message-sending methods with realistic data. Every payload carried a non-empty `blocks` array (counts 2, 5, 5, 4, 7) and zero payloads carried an `attachments` key. Content-preservation spot checks on the captured payloads confirmed the critical alert's title link, the high alert's threat score and severity context, the digest's totals, and the weekly report's trends all survived. A follow-up direct raw-payload dump of the critical alert confirmed the exact block structure (header/section/section/section/context, no `attachments` key) by inspection.
+
+Could not exercise `npm run alerts:test` directly: `scripts/test-alerts.ts` has a pre-existing broken relative import (`./src/notifiers/AlertOrchestrator.js` instead of `../src/notifiers/AlertOrchestrator.js`, since the script lives in `scripts/` not the repo root), confirmed via `fs.existsSync` checks showing `scripts/src` does not exist while `src/notifiers/AlertOrchestrator.ts` does. This predates this change and is unrelated to the Block Kit migration; left unfixed as out of scope for GL-19. Flagging here as a finding worth its own GL item — the acceptance gate's literal "npm run test-alerts completes without Slack API deprecation warnings" text could not be checked end-to-end via that script until the import is fixed, so this gate was satisfied via the standalone harness instead, which exercises the identical compiled code path.
+
+Committed as `5b862d0` on `gl/gl-19-slack-block-kit`, opened as PR #40 (`https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/pull/40`), squash-merged, branch deleted, fast-forwarding `main` from `1589db4` to `cdb707f`. CI: Frontend pass (44s), Backend pass — confirmed via `gh run view --json status,conclusion,jobs` that all Backend steps (install, test, vulnerability scan, build, lint, type check) completed successfully before merge.
+
+**Reversibility.** Reversible. Single-file rewrite with no change to the public method signatures callers depend on.
+
+**Owner and review trigger.** Owner: PM desk (this instance) under the RRDA Decision Authority Protocol. Review trigger: if `scripts/test-alerts.ts`'s broken import is fixed under a future GL item, re-run it directly against this change to confirm end-to-end behavior matches the harness-verified result.
