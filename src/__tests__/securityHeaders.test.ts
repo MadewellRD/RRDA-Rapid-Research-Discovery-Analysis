@@ -50,4 +50,18 @@ describe('security headers via helmet (src/server/app.ts)', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-frame-options']).toBe('DENY');
   });
+
+  // GL-30: helmet's default Cross-Origin-Resource-Policy ('same-origin')
+  // blocks a cross-origin fetch at the browser level even when CORS allows
+  // it (CORP is enforced independently of CORS, and curl/node http ignore
+  // it entirely, which is why this only surfaced under a browser smoke
+  // test). It must stay 'cross-origin' so the CORS allowlist is the only
+  // access-control gate for cross-origin reads.
+  it("sets Cross-Origin-Resource-Policy to 'cross-origin' so CORS-allowed origins are not also blocked by CORP", async () => {
+    const { createApp } = await import('../server/app.js');
+    const app = createApp();
+
+    const res = await request(app).get('/').set('Origin', 'http://localhost:4173');
+    expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
+  });
 });
