@@ -47,7 +47,9 @@
     "openai": "^4.20.1",
     "pg": "^8.11.3",
     "pino": "^9.6.0",
-    "ws": "^8.19.0"
+    "swagger-ui-express": "^5.0.1",
+    "ws": "^8.19.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.15.0",
@@ -59,6 +61,7 @@
     "@types/nodemailer": "^6.4.14",
     "@types/pg": "^8.10.9",
     "@types/supertest": "^7.2.1",
+    "@types/swagger-ui-express": "^4.1.8",
     "@types/ws": "^8.18.1",
     "eslint": "^9.15.0",
     "eslint-config-prettier": "^9.1.0",
