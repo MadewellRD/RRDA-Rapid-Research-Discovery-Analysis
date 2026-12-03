@@ -675,4 +675,24 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-32, GL-44.
 
+---
+
+### DEC-20261203-029
+
+**Component and decision statement.** RRDA API docs. Add `openapi.yaml` at repo root and mount Swagger UI at `GET /api/v1/docs`, documenting the current REST surface of `src/server/app.ts`.
+
+**Tier and tolerance basis.** Tier 1, Normal. New dependency (`swagger-ui-express`, `yaml`), new mounted route, new test file; reversible, no precedent-setting scope. Not Tier 0: a new runtime dependency and a new publicly reachable route exceed a trivial/status-update change.
+
+**Framework basis.** PMBOK 7 Delivery performance domain (documentation artifact delivered against acceptance criteria); DevOps/SRE change management (new route gated behind try/catch so a spec-load failure degrades gracefully rather than taking down the app, rollback-first bias).
+
+**Ground truth queried.** Direct read of `src/server/app.ts` in full (445 lines, three windows) as of this session; enumerated all 14 distinct route registrations by hand. `package.json`/`package-lock.json` diffed before/after `npm install`. `npm audit` output read directly (1 low, 2 moderate, confirmed does not trip GL-37s `--audit-level=high` gate). Build, test (11 files/42 tests), and lint output read directly, not from memory.
+
+**Action.** Created `openapi.yaml` (OpenAPI 3.0.3, 14 paths, 10 schemas, `ApiKeyAuth` security scheme on the 3 admin paths). Patched `src/server/app.ts`: load spec via `fileURLToPath(import.meta.url)`-relative path, try/catch around YAML parse, mount `swagger-ui-express` at `/api/v1/docs` only when the spec loaded. Added `src/__tests__/openapi.test.ts` (2 tests: Swagger UI serves HTML; spec parses as OpenAPI 3.x and documents all 14 routes). Branch `gl/gl-32-openapi`, commit `03df67a`, PR #55, CI green on both Backend and Frontend, merged to main as `1981f82` (fast-forward merge). `tracker.json` GL-32 marked done.
+
+**Notable findings.** The acceptance texts "15+ REST endpoints" does not match the codebase: the actual count is 14 (counting `/health` and `/api/v1/health` as two documented paths sharing one handler). Ground-truth-over-stale-number practice applied (same as GL-17): documented the real 14 accurately rather than fabricating a 15th endpoint that does not exist. No endpoint was added or changed to force the number up.
+
+**Reversibility.** Reversible. New file plus additive route; `git revert` removes the dependency, the route, and the test cleanly with no migration or data impact.
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-44 (status to be re-verified directly against tracker.json before declaring Sprint 7 closed).
+
 

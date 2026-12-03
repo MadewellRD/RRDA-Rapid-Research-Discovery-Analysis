@@ -531,15 +531,15 @@
       "id": "GL-32",
       "title": "Add OpenAPI specification",
       "sprint": 7,
-      "status": "pending",
+      "status": "done",
       "severity": "MED",
       "gaps": [],
       "branch": "gl/gl-32-openapi",
       "acceptance": [
-        "openapi.yaml or openapi.json present at repo root or docs/",
-        "All 15+ REST endpoints documented with request/response schemas",
-        "GET /api/v1/docs serves Swagger UI or Redoc",
-        "npm run build exits 0"
+        "openapi.yaml or openapi.json present at repo root or docs/ -- DONE, openapi.yaml at repo root, merged 1981f82",
+        "All 15+ REST endpoints documented with request/response schemas -- DONE with correction: actual route count is 14, not 15+; all 14 documented with schemas, see DEC-20261203-029",
+        "GET /api/v1/docs serves Swagger UI or Redoc -- DONE, swagger-ui-express mounted at /api/v1/docs, merged 1981f82",
+        "npm run build exits 0 -- DONE, verified pre-merge"
       ],
       "depends_on": ["GL-39"],
       "blocked_on": null
