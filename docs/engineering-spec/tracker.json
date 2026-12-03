@@ -632,14 +632,14 @@
       "id": "GL-38",
       "title": "Add CHANGELOG and v2.0.0 semver tag",
       "sprint": 8,
-      "status": "pending",
+      "status": "done",
       "severity": "LOW",
       "gaps": [],
       "branch": "gl/gl-38-changelog",
       "acceptance": [
-        "CHANGELOG.md present at repo root following Keep a Changelog format",
-        "v2.0.0 git tag created and pushed to origin",
-        "README badges reference tagged release"
+        "CHANGELOG.md present at repo root following Keep a Changelog format -- DONE, Keep a Changelog/SemVer format, [2.0.0] section grouped Added/Changed/Fixed/Security/Process, every bullet cites its GL id, built fresh from tracker.json (not memory), merged db21e43",
+        "v2.0.0 git tag created and pushed to origin -- DONE, annotated tag v2.0.0 created on main at db21e43 and pushed to origin, confirmed via git push output (new tag v2.0.0 -> v2.0.0)",
+        "README badges reference tagged release -- DONE, Release badge added linking to /releases/tag/v2.0.0, merged db21e43"
       ],
       "depends_on": ["GL-29"],
       "blocked_on": null

@@ -755,4 +755,23 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding for GL-31. Sprint 8 remaining: GL-30 (blocked on LLM credentials, see DEC-20261203-031), GL-38 (CHANGELOG and v2.0.0 tag, not yet started).
 
+## DEC-20261203-033
+
+**RRDA component and decision statement.** CHANGELOG.md and release tagging for RRDA. Decision: add a CHANGELOG.md in Keep a Changelog format covering all 47 completed GL items, add a release badge to README.md, and cut the v2.0.0 git tag on main, as of the merge of PR 57 (commit db21e43).
+
+**Tier and tolerance basis.** Tier 1, Normal. A documentation addition and a release tag are reversible (a tag can be deleted and re-cut, a changelog edited), but a semver tag is a precedent-setting act for the project: once published it is treated by consumers as the v2.0.0 reference point. No declared tolerance band exists for release tagging this sprint, so this is classified by the Tier 1 default (reversible, outside pure status-update territory) rather than assumed Tier 0.
+
+**Framework basis.** DevOps/SRE change management (release and rollback), for the tagging act itself. PMBOK 7 Delivery performance domain for CHANGELOG as a traceability artifact tying the release back to the GL backlog.
+
+**Ground truth queried.** tracker.json queried fresh via a sorted node script across all 47 GL ids/titles/severities before writing CHANGELOG.md content, so the changelog reflects actual completed work rather than memory. README.md read directly to confirm no existing version badge before adding one. git log and git push output confirmed the merge commit (db21e43) and the tag push (new tag v2.0.0 -> v2.0.0). As-of: 2026-12-03, this session.
+
+**Action.** Branch gl/gl-38-changelog created off main. CHANGELOG.md written (Keep a Changelog/SemVer format, [2.0.0] section with Added/Changed/Fixed/Security/Process grouping, each bullet citing its GL id). README.md patched with a Release badge linking to /releases/tag/v2.0.0. Committed (566ecf3), pushed, PR 57 opened, both CI checks (Frontend, Backend) passed on the self-hosted runner, merged via gh pr merge --merge --delete-branch (db21e43), branch deleted. main checked out and confirmed at db21e43. Annotated tag v2.0.0 created on that commit and pushed to origin. tracker.json GL-38 updated to done with per-criterion acceptance annotations citing the merge commit and the pushed tag.
+
+**Notable findings.** None outside the acceptance scope. This is the lowest-severity (LOW) item in the Sprint 8 backlog and carried no implementation risk; the only genuinely irreversible-in-spirit act in it is the tag push, handled under its own Tier 1 classification above rather than folded into the Tier 0 default this session has used for pure status checks.
+
+**Reversibility.** Reversible-with-cost. The merge commit can be reverted on main. The tag can be deleted and force-pushed if ever wrong, though doing so after any consumer has fetched it would be a breaking act for anyone pinned to it, which is the real-world cost this classification is naming.
+
+**Owner and review trigger.** Owner: this session, under the standing one-agent delegated authority. Review trigger: none outstanding for GL-38. Sprint 8 status: GL-29, GL-30 (blocked on LLM credentials, see DEC-20261203-031), GL-31, GL-38, and GL-48 are all now either done or correctly blocked. Sprint 8 and the full 8-sprint roadmap have only GL-30 remaining open, and it is blocked on a human action, not on further autonomous work.
+
+
 
