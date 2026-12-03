@@ -13,6 +13,7 @@
 [![Docker](https://img.shields.io/badge/docker-compose-2496ed.svg)](docker-compose.yml)
 [![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20BitNet-orange.svg)](#llm-configuration)
 [![Sources](https://img.shields.io/badge/sources-GitHub%20%7C%20HN%20%7C%20Reddit%20%7C%20ArXiv-red.svg)](#scanners)
+[![Release](https://img.shields.io/github/v/tag/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis?label=release)](https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/releases/tag/v2.0.0)
 
 **Rapid Research Discovery Analysis** — autonomous competitive intelligence for engineering teams.
 
