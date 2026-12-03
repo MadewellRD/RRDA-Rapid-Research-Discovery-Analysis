@@ -331,13 +331,13 @@
       "id": "GL-20",
       "title": "CompetitiveReport model selection",
       "sprint": 7,
-      "status": "pending",
+      "status": "done",
       "severity": "LOW",
       "gaps": [27],
       "branch": "gl/gl-20-report-model",
       "acceptance": [
-        "CompetitiveReport.ts uses getCreativeModel() instead of getDefaultModel()",
-        "Rationale comment added in code"
+        "CompetitiveReport.ts uses getCreativeModel() instead of getDefaultModel() -- DONE, merged e3f555b",
+        "Rationale comment added in code -- DONE, merged e3f555b"
       ],
       "depends_on": ["GL-01"],
       "blocked_on": null

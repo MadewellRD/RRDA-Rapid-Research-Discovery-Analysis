@@ -655,4 +655,24 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 **Reversibility.** N/A. No mutation performed.
 
 **Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: if a future change to schema.sql's config seed (add/remove a key) is not mirrored in README.md line 288, this gap recurs -- flag at next schema.sql config-seed change. Sprint 7 remaining: GL-20, GL-32, GL-44.
+---
+
+### DEC-20261203-028
+
+**RRDA component and decision statement.** `src/analyzers/CompetitiveReport.ts` LLM model selection (GL-20). Decision: switch `CompetitiveReportGenerator.generate()`'s chat-completion call from `getDefaultModel()` to `getCreativeModel()`, as of commit `edf03f3` merged at `e3f555b`.
+
+**Tier and tolerance basis.** Tier 1, Normal. One-line model-selection swap plus a code comment, reversible, no schema/API/contract impact, inside tolerance for a LOW-severity Sprint 7 item.
+
+**Framework basis.** PMBOK 7 Delivery performance domain (quality of the delivered output matches its intended use). DevOps/SRE change management: small, reversible, low-blast-radius change.
+
+**Ground truth queried.** `src/analyzers/CompetitiveReport.ts` (full file, 130 lines, pre-change): confirmed single call site at `model: getDefaultModel()` inside `generate()`'s `this.llm.chat.completions.create()` call. `src/llm/client.ts` (lines 1-42): confirmed `getCreativeModel()` exists and returns `INNOVATION_CREATIVE_MODEL` (default `gpt-4o`) for the openai provider, versus `getDefaultModel()`'s `INNOVATION_MODEL` (default `gpt-4o-mini`) -- the creative model was already wired for exactly this kind of generative-synthesis call elsewhere, just not used here. Post-change: `npm run build` exit 0, `npm test` 40/40 passing, `npm run lint` shows no new findings (file does not appear in lint output). PR #54 CI: Backend 1m35s pass, Frontend 51s pass, both green on the self-hosted runner.
+
+**Action.** Branch `gl/gl-20-report-model`, commit `edf03f3`: import and call-site swapped to `getCreativeModel()`, two-line rationale comment added above the call ("competitive synthesis is a generative writing task, not classification"). PR #54 opened, CI green, merged via `gh pr merge 54 --merge --delete-branch`. main advanced `2dea6a8..e3f555b`. `tracker.json` GL-20 marked done, both acceptance criteria annotated.
+
+**Notable findings.** No test exercises model selection directly (the existing 40 tests are unaffected and unchanged); this is a pure configuration-of-intent change verified by code inspection plus build/test/lint, not by a new assertion. No regression risk: `getCreativeModel()` was already a stable, used export.
+
+**Reversibility.** Reversible. One file, two-line diff beyond the comment; revert via git revert if a regression surfaces (e.g. cost or latency concerns with `gpt-4o` vs `gpt-4o-mini`).
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-32, GL-44.
+
 
