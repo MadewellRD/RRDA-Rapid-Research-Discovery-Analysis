@@ -495,20 +495,20 @@
       "id": "GL-30",
       "title": "End-to-end smoke test on docker-compose",
       "sprint": 8,
-      "status": "pending",
+      "status": "blocked",
       "severity": "GATE",
       "gaps": [],
       "branch": "none (validation)",
       "acceptance": [
-        "docker-compose up on clean environment starts all 3 services without error",
-        "/health returns 200",
-        "/api/v1/discoveries returns valid JSON",
-        "POST /api/v1/admin/scans with source:hn completes and stores at least 1 discovery",
-        "InnovationAgent runs at least one cycle without error",
-        "Dashboard loads in browser and displays the discovery"
+        "docker-compose up on clean environment starts all 3 services without error -- DONE after GL-48 fix (migrate stage/service + explicit target: runtime); verified via down -v then up -d --build",
+        "/health returns 200 -- DONE, verified",
+        "/api/v1/discoveries returns valid JSON -- DONE, verified (empty on fresh DB, shape correct)",
+        "POST /api/v1/admin/scans with source:hn completes and stores at least 1 discovery -- BLOCKED. Ground truth corrects this acceptance text: the live validator requires source:hackernews, not hn (fixed and verified: 202 queued). But the scan pipeline requires an LLM assessment to pass before a discovery is stored -- it fails closed, so no discovery is persisted without a real OPENAI_API_KEY or a running BitNet server. The HN fetch itself works (candidates retrieved from the API).",
+        "InnovationAgent runs at least one cycle without error -- BLOCKED, same root cause: requires a real OPENAI_API_KEY or a running BitNet server, neither available on this devbox.",
+        "Dashboard loads in browser and displays the discovery -- PARTIAL. The dashboard itself renders correctly in a real browser pane (confirmed via Claude_Browser against localhost:4173) after GL-48 fixed the CORP cross-origin block. It cannot display a discovery because none exists yet (blocked on the two items above)."
       ],
       "depends_on": ["GL-29"],
-      "blocked_on": null
+      "blocked_on": "Real OPENAI_API_KEY or a running local BitNet server (BITNET_BASE_URL) is required to complete the admin HN-scan storage leg and the InnovationAgent-cycle leg. This devbox has only a placeholder .env with a fake OPENAI_API_KEY. Once the user supplies either, re-run: POST /api/v1/admin/scans {\"source\":\"hackernews\"} and confirm GET /api/v1/discoveries shows >=1 item, then re-check the dashboard."
     },
     {
       "id": "GL-31",
@@ -796,6 +796,24 @@
       ],
       "depends_on": [],
       "blocked_on": null
+    },
+    {
+      "id": "GL-48",
+      "title": "Fix clean docker-compose schema provisioning and dashboard CORP cross-origin block",
+      "sprint": 8,
+      "status": "done",
+      "severity": "SHIP",
+      "gaps": [],
+      "branch": "gl/gl-48-docker-schema-corp-fix",
+      "acceptance": [
+        "docker-compose.yml has a one-shot migrate service (build target: migrate) gated on postgres healthy, with api/scheduler depends_on migrate: condition: service_completed_successfully -- DONE, merged ad65dfb",
+        "api and scheduler builds pin an explicit target: runtime so appending the migrate stage does not silently change Docker implicit default target -- DONE, verified pre-merge (api ran node-pg-migrate instead of the API server before this fix)",
+        "helmet sets crossOriginResourcePolicy: { policy: cross-origin } so the CORS allowlist is the sole cross-origin gate, with a securityHeaders.test.ts case asserting the header -- DONE, merged ad65dfb",
+        "Live docker compose up --build on a volume wiped with down -v: migrate exits 0, api/scheduler start on runtime, /health returns 200, /api/v1/discoveries returns valid JSON, dashboard renders in a real browser pane without the fetch failure -- DONE, verified pre-merge via Claude_Browser pane against localhost:4173/localhost:4000",
+        "npm run build, npm test (43/43), npm run lint all verified -- DONE, pre-merge"
+      ],
+      "depends_on": ["GL-30"],
+      "blocked_on": null
     }
   ],
   "sprint_plan": {
@@ -806,6 +824,6 @@
     "5": ["GL-18","GL-21","GL-22","GL-27","GL-33","GL-40"],
     "6": ["GL-24","GL-25","GL-28","GL-45"],
     "7": ["GL-04","GL-09","GL-10","GL-17","GL-20","GL-32","GL-44"],
-    "8": ["GL-29","GL-30","GL-31","GL-38"]
+    "8": ["GL-29","GL-30","GL-31","GL-38","GL-48"]
   }
 }
