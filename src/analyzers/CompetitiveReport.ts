@@ -1,7 +1,7 @@
 import logger from '../logger.js';
 import { CodeAnalysis } from './CodeAnalyzer.js';
 import { ArchitectureAnalysis } from './ArchitectureExtractor.js';
-import { createLLMClient, getDefaultModel, isLocalProvider } from '../llm/client.js';
+import { createLLMClient, getCreativeModel, isLocalProvider } from '../llm/client.js';
 
 export interface CompetitiveReport {
   summary: string;
@@ -32,7 +32,9 @@ export class CompetitiveReportGenerator {
 
     try {
       const response = await this.llm.chat.completions.create({
-        model: getDefaultModel(),
+        // GL-20: use the creative model, not the scoring/clustering default --
+        // competitive synthesis is a generative writing task, not classification.
+        model: getCreativeModel(),
         messages: [
           {
             role: 'system',
