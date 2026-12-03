@@ -282,13 +282,13 @@
       "id": "GL-17",
       "title": "Fix README config key count",
       "sprint": 7,
-      "status": "pending",
+      "status": "done",
       "severity": "LOW",
       "gaps": [24],
       "branch": "gl/gl-17-readme-count",
       "acceptance": [
-        "README updated to 28 config keys (or accurate current count)",
-        "README and schema.sql seed count match"
+        "README updated to 28 config keys (or accurate current count) -- DONE, verification-only: README.md line 288 already states accurate current count (27), no edit needed. See DEC-20261202-027.",
+        "README and schema.sql seed count match -- DONE, verified: schema.sql config seed is 27 rows (lines 252-278), README.md line 288 states 27. Match confirmed. See DEC-20261202-027."
       ],
       "depends_on": ["GL-01"],
       "blocked_on": null

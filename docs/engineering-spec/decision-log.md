@@ -635,4 +635,24 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Reversibility.** Reversible. One scanner file, one new test file, one new dependency entry in package.json/package-lock.json; revert via git revert if a regression surfaces.
 
-**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-17, GL-20, GL-32, GL-44.
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding. Sprint 7 remaining: GL-17, GL-20, GL-32, GL-44.
+---
+
+### DEC-20261202-027
+
+**RRDA component and decision statement.** README.md / schema.sql config-key-count documentation (GL-17). Decision: close GL-17 as already satisfied in the current repo state. No code or documentation change required.
+
+**Tier and tolerance basis.** Tier 0, Standard. Documentation verification only, zero mutation beyond tracker.json and this log, fully reversible (nothing changed), well inside tolerance for a LOW-severity item with no code impact.
+
+**Framework basis.** ITIL 4 change enablement: standard change (pre-authorized, low-risk, well-understood, no implementation needed). PRINCE2 manage-by-exception: within tolerance, no exception raised.
+
+**Ground truth queried.** `src/database/schema.sql` lines 251-279: the `config` table seed `INSERT` block runs lines 252-278 inclusive, 27 distinct key rows, terminated by `ON CONFLICT (key) DO NOTHING;` on line 279 (direct line-range read and manual count, as of this session). `README.md` line 288: states "Read all 27 config keys." (direct read). `docs/engineering-spec/gaps.md` row for gap [24]: originally reported "README says '27 config keys' but schema.sql seeds 28 rows" (direct read). `README.md` full-file search for any other config-key-count reference: none found beyond line 288.
+
+**Action.** No code or documentation mutation performed; none was needed. `tracker.json` GL-17 block updated: status `pending` -> `done`, both acceptance criteria annotated as verified against current repo state. This decision-log entry recorded for traceability.
+
+**Notable findings.** Gap [24]'s original claim of a 28-row schema.sql seed does not match the schema.sql in this repo as of this verification (27 rows, lines 252-278). The discrepancy gaps.md originally flagged no longer exists: README (27) and schema.sql (27) now agree. Most likely resolved by an earlier, unrelated schema edit predating this session's go-live work, or the original gap-analysis count was off by one; the repo evidence available here does not distinguish between those two explanations, and resolving which one it was is not required to close the gate. No regression risk: closing without a code change carries no rollback surface.
+
+**Reversibility.** N/A. No mutation performed.
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: if a future change to schema.sql's config seed (add/remove a key) is not mirrored in README.md line 288, this gap recurs -- flag at next schema.sql config-seed change. Sprint 7 remaining: GL-20, GL-32, GL-44.
+
