@@ -1,9 +1,14 @@
+import { fileURLToPath } from 'url';
+import path from 'path';
+import fs from 'fs';
 import logger from '../logger.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import express, { Request, Response } from 'express';
+import swaggerUi from 'swagger-ui-express';
+import YAML from 'yaml';
 import { getPool } from '../database/pool.js';
 import { RDACore } from '../core/RDACore.js';
 import { GitHubScanner } from '../scanners/GitHubScanner.js';
@@ -17,6 +22,19 @@ dotenv.config();
 type SourceKey = 'github' | 'hackernews' | 'reddit' | 'arxiv';
 
 // scanJobs are persisted in Postgres (scan_jobs table) — no in-memory state.
+
+// GL-32: load the OpenAPI spec from repo root. dist/server/app.js and
+// src/server/app.ts are both two directories below the repo root, so the
+// relative path is the same in dev (tsx) and the compiled build.
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const openapiPath = path.join(__dirname, '..', '..', 'openapi.yaml');
+let openapiSpec: Record<string, unknown> | null = null;
+try {
+  openapiSpec = YAML.parse(fs.readFileSync(openapiPath, 'utf8'));
+} catch (error) {
+  logger.error(`[API] Failed to load openapi.yaml: ${error}`);
+}
 
 function toInt(value: string | undefined, fallback: number): number {
   const parsed = Number.parseInt(value || '', 10);
@@ -156,6 +174,11 @@ export function createApp() {
     message: { error: 'Too many requests, please try again later.' },
   });
   app.use(generalRateLimiter);
+
+  // GL-32: Swagger UI at /api/v1/docs, served from openapi.yaml.
+  if (openapiSpec) {
+    app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(openapiSpec));
+  }
 
   app.get('/', (_req: Request, res: Response) => {
     res.json({

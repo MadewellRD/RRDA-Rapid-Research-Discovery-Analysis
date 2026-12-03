@@ -1,0 +1,465 @@
+openapi: 3.0.3
+info:
+  title: RRDA API
+  description: >
+    Rapid Research Discovery Analysis — open-source competitive intelligence API.
+    Scans GitHub, Hacker News, Reddit and ArXiv, scores signals, and stores
+    discoveries, deep analyses and innovation proposals.
+  version: "2.0.0"
+  license:
+    name: Apache-2.0
+servers:
+  - url: /
+    description: Same-origin (dashboard proxies /api to this server)
+tags:
+  - name: General
+  - name: Discoveries
+  - name: Reports
+  - name: Sources
+  - name: Jobs
+  - name: Admin
+security: []
+paths:
+  /:
+    get:
+      tags: [General]
+      summary: API identity
+      description: Returns the API name, version, and a pointer to documentation.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string, example: "RRDA API" }
+                  version: { type: string, example: "2.0.0" }
+                  docs: { type: string, example: "See README.md for setup and API usage." }
+  /health:
+    get:
+      tags: [General]
+      summary: Health check
+      description: Checks database connectivity and LLM provider configuration. Alias of /api/v1/health.
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+        "503":
+          description: Service unavailable (database unreachable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/health:
+    get:
+      tags: [General]
+      summary: Health check
+      description: Checks database connectivity and LLM provider configuration. Alias of /health.
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+        "503":
+          description: Service unavailable (database unreachable)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/stats:
+    get:
+      tags: [General]
+      summary: Dashboard summary statistics
+      description: Aggregate counts used by the dashboard's top-level stat tiles.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stats" }
+  /api/v1/discoveries:
+    get:
+      tags: [Discoveries]
+      summary: List discoveries
+      description: Paginated, filterable list of discoveries across all scanned sources.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - name: level
+          in: query
+          description: Filter by intelligence_level (case-insensitive, matched uppercase).
+          schema: { type: string, example: "CRITICAL" }
+        - name: source
+          in: query
+          description: Filter by source name (github, hackernews, reddit, arxiv).
+          schema: { type: string }
+        - name: query
+          in: query
+          description: Case-insensitive substring match against title or description.
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DiscoverySummary" }
+                  page: { type: integer }
+                  limit: { type: integer }
+                  total: { type: integer }
+  /api/v1/discoveries/{id}:
+    get:
+      tags: [Discoveries]
+      summary: Get a discovery by ID
+      description: Returns the full discovery row plus its most recent deep analysis, if any.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiscoveryDetail" }
+        "404":
+          description: Discovery not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/reports/deep-analyses:
+    get:
+      tags: [Reports]
+      summary: List recent deep analyses
+      description: Most recent 20 deep code/architecture analyses, joined with their discovery.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DeepAnalysisSummary" }
+  /api/v1/proposals:
+    get:
+      tags: [Reports]
+      summary: List innovation proposals
+      description: Most recent 20 AI-generated innovation proposals.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/InnovationProposal" }
+  /api/v1/sources:
+    get:
+      tags: [Sources]
+      summary: List scan sources
+      description: Configured scan sources with last-scan time and 7-day discovery count.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Source" }
+  /api/v1/jobs:
+    get:
+      tags: [Jobs]
+      summary: List recent scan jobs
+      description: Most recent 20 scan jobs across all sources.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ScanJob" }
+  /api/v1/admin/scans:
+    post:
+      tags: [Admin]
+      summary: Trigger a scan
+      description: >
+        Queues a scan for one source and runs it asynchronously. Admin endpoint:
+        requires ApiKeyAuth. Rate limited to 20 requests/minute per IP.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source:
+                  type: string
+                  enum: [github, hackernews, reddit, arxiv]
+      responses:
+        "202":
+          description: Scan queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, example: "github-1796278344918" }
+                  status: { type: string, example: "queued" }
+                  source: { type: string, example: "github" }
+        "400":
+          description: Invalid source
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429":
+          description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Admin endpoints disabled (API_KEY not configured)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/discoveries/{id}/archive:
+    patch:
+      tags: [Admin]
+      summary: Archive a discovery
+      description: >
+        Sets a discovery's status to "archived". Terminal, one-way transition;
+        idempotent (200, not 404/409) when the discovery is already archived.
+        Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Archived
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer }
+                  status: { type: string, example: "archived" }
+        "400":
+          description: id must be an integer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Discovery not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/config:
+    get:
+      tags: [Admin]
+      summary: Read all config keys
+      description: >
+        Returns every config row. Secret values are masked as •••••••• unless
+        ?reveal=1 is passed. Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: reveal
+          in: query
+          description: Pass "1" to return plain secret values (use with care).
+          schema: { type: string, example: "1" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ConfigEntry" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    patch:
+      tags: [Admin]
+      summary: Update config keys
+      description: >
+        Body is a flat { "KEY": "value" } object. Values equal to •••••••• are
+        skipped (treated as an unchanged masked secret). Admin endpoint:
+        requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: { type: string }
+              example: { "ENABLE_SCHEDULER": "false" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  updated: { type: array, items: { type: string } }
+                  skipped: { type: array, items: { type: string } }
+        "400":
+          description: Body must be a flat key/value object
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: >
+        Also accepted as "Authorization: Bearer <API_KEY>". Compared against
+        the server's API_KEY env var; admin routes return 503 if it is unset.
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error: { type: string }
+    HealthStatus:
+      type: object
+      properties:
+        status: { type: string, enum: [ready, degraded, unavailable] }
+        checks:
+          type: object
+          properties:
+            database: { type: string, example: "ready" }
+            llm: { type: string, example: "ready" }
+        provider: { type: string, example: "openai" }
+        timestamp: { type: string, format: date-time }
+    Stats:
+      type: object
+      properties:
+        totalDiscoveries: { type: integer }
+        criticalDiscoveries: { type: integer }
+        highPriorityDiscoveries: { type: integer }
+        deepAnalyses: { type: integer }
+        proposals: { type: integer }
+        lastDiscoveryAt: { type: string, format: date-time, nullable: true }
+        activeJobs: { type: integer }
+    DiscoverySummary:
+      type: object
+      properties:
+        id: { type: integer }
+        source: { type: string }
+        url: { type: string }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        stars: { type: integer, nullable: true }
+        forks: { type: integer, nullable: true }
+        upvotes: { type: integer, nullable: true }
+        comments: { type: integer, nullable: true }
+        discovered_at: { type: string, format: date-time }
+        intelligence_level: { type: string }
+        threat_score: { type: number, nullable: true }
+        opportunity_score: { type: number, nullable: true }
+        status: { type: string }
+    DiscoveryDetail:
+      allOf:
+        - $ref: "#/components/schemas/DiscoverySummary"
+        - type: object
+          properties:
+            deepAnalysis:
+              nullable: true
+              $ref: "#/components/schemas/DeepAnalysisSummary"
+    DeepAnalysisSummary:
+      type: object
+      properties:
+        id: { type: integer }
+        discovery_id: { type: integer }
+        analyzed_at: { type: string, format: date-time }
+        total_loc: { type: integer }
+        file_count: { type: integer }
+        frameworks: { type: array, items: { type: string } }
+        architecture_pattern: { type: string }
+        ai_competitive_analysis: { type: object }
+        title: { type: string }
+        source: { type: string }
+        url: { type: string }
+    InnovationProposal:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        concept: { type: string }
+        problem_statement: { type: string }
+        inspiration_sources: { type: array, items: { type: string } }
+        target_users: { type: string }
+        capabilities: { type: array, items: { type: string } }
+        novelty_score: { type: number }
+        reasoning: { type: string }
+        status: { type: string }
+        created_at: { type: string, format: date-time }
+    Source:
+      type: object
+      properties:
+        name: { type: string }
+        category: { type: string }
+        enabled: { type: boolean }
+        scan_frequency: { type: string }
+        last_scan: { type: string, format: date-time, nullable: true }
+        total_discoveries: { type: integer }
+        recent_discoveries: { type: integer }
+    ScanJob:
+      type: object
+      properties:
+        id: { type: string }
+        source: { type: string }
+        status: { type: string, enum: [queued, running, completed, failed] }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time, nullable: true }
+        discoveredCount: { type: integer, nullable: true }
+        storedCount: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+    ConfigEntry:
+      type: object
+      properties:
+        key: { type: string }
+        value: { type: string, nullable: true }
+        secret: { type: boolean }
+        description: { type: string }
+        updatedAt: { type: string, format: date-time }
