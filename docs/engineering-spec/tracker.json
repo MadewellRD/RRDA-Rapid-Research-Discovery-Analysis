@@ -161,15 +161,15 @@
       "id": "GL-10",
       "title": "ArXiv HTTPS and proper XML parsing",
       "sprint": 7,
-      "status": "pending",
+      "status": "done",
       "severity": "HIGH",
       "gaps": [9, 10],
       "branch": "gl/gl-10-arxiv",
       "acceptance": [
-        "ArxivScanner uses https://export.arxiv.org/api/query",
-        "XML parsing replaced with fast-xml-parser or xml2js",
-        "Regex parsing removed",
-        "Unit test parses a sample ArXiv response fixture"
+        "ArxivScanner uses https://export.arxiv.org/api/query -- DONE, baseUrl switched http -> https, merged 94e9cd6",
+        "XML parsing replaced with fast-xml-parser or xml2js -- DONE, fast-xml-parser's XMLParser via parseArxivXML()",
+        "Regex parsing removed -- DONE, extractTag/extractAuthors/extractLink/extractCategories deleted; only a non-structural whitespace-cleanup regex remains",
+        "Unit test parses a sample ArXiv response fixture -- DONE, src/__tests__/ArxivScanner.test.ts, 4/4 passing"
       ],
       "depends_on": ["GL-02"],
       "blocked_on": null
