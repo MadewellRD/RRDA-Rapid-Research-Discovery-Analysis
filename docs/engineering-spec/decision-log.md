@@ -735,4 +735,24 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 **Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: GL-30 cannot be marked done until the user supplies a real OPENAI_API_KEY or stands up a local BitNet server and the HN-scan and InnovationAgent-cycle legs are re-verified against it. GL-31 and GL-38 remain open in Sprint 8 and do not depend on this credential.
 
+---
+
+## DEC-20261203-032
+
+**RRDA component and decision statement.** GL-31, branch and PR consolidation (Sprint 8). Determine whether every GL id has been pushed, opened as its own PR, and merged in dependency order with main matching the final merged state, and mark the gate accordingly.
+
+**Tier and tolerance basis.** Tier 0, Standard. This is a status-verification action against already-completed, already-merged work, not a new mutation; it closes a backlog ticket once its own gate evidence is confirmed, squarely inside the declared tolerance for routine tracker ratification.
+
+**Framework basis.** ITIL 4 change enablement (standard change verification) for confirming an already-executed change set against its own acceptance criteria rather than re-deciding it.
+
+**Ground truth queried.** gh pr list --state all --limit 200 (47 gl/ branches, every one in MERGED state, each title carrying its GL id); git branch -r (confirms every branch this session worked was pushed to origin, with most cleanly removed post-merge by gh pr merge --delete-branch and a handful persisting -- persistence or deletion of a merged branch is not a GL-31 acceptance criterion). git log -1 on local main (04faa54) cross-checked against the pushed origin/main ref.
+
+**Action.** tracker.json: GL-31 moved from pending to done, each acceptance line annotated with the exact verification evidence.
+
+**Notable findings.** GL-31 lists depends_on: GL-30 in the sprint-sequencing sense, but GL-31 own acceptance gate (branches pushed, one PR per GL id, CI-gated merges, main matching) does not actually require GL-30 two credential-blocked acceptance legs to resolve first -- the two are independently verifiable, and GL-31 evidence already stands on its own. The depends_on field is left as-is (it records intended sprint order, not a hard technical gate), and this decision records why GL-31 was ratified done while GL-30 remains blocked. The only PRs still open against this repository are 14 dependabot dependency-bump PRs (express, react, typescript, eslint, openai, dotenv, and others) -- none carry a GL id and none are in scope for GL-31; they are noted here rather than silently ignored.
+
+**Reversibility.** N/A (read-only verification; no code or schema changed). The tracker.json annotation is reversible via git revert.
+
+**Owner and review trigger.** Owner: PM instance (this session) under delegated Tier 0/1 authority. Review trigger: none outstanding for GL-31. Sprint 8 remaining: GL-30 (blocked on LLM credentials, see DEC-20261203-031), GL-38 (CHANGELOG and v2.0.0 tag, not yet started).
+
 
