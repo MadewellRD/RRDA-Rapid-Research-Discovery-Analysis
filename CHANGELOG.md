@@ -1,0 +1,79 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.0] - 2026-12-03
+
+First tagged release following a full go-live hardening pass (47 tracked
+work items, GL-01 through GL-48) covering testing, security, data
+integrity, deployment, and documentation. GL ids reference
+`docs/engineering-spec/tracker.json` and `docs/engineering-spec/decision-log.md`
+for full acceptance criteria and decision records.
+
+### Added
+
+- Vitest unit test harness and baseline test suite, wired into CI (GL-02)
+- ESLint 9 and Prettier baseline (GL-03)
+- pgvector extension and cosine-similarity index for repository embeddings (GL-04)
+- Database migration tooling via `node-pg-migrate`, with `migrations/` as schema authority (GL-12)
+- Rate limiting on admin API endpoints and general traffic (GL-11, GL-36)
+- OpenAPI specification and Swagger UI at `/api/v1/docs` (GL-32)
+- `GET /health` endpoint with database and LLM-provider checks (GL-39)
+- Structured logging with pino across the API, scheduler, and scanners (GL-40)
+- Security headers via helmet, including a restrictive Content-Security-Policy (GL-42)
+- CORS origin allowlist for the API (GL-43)
+- Dependency vulnerability scanning (`npm audit`) in CI (GL-37)
+- Dashboard test framework (GL-35) and a React error boundary (GL-46)
+- PR template with GL-id and verification checklist (GL-34)
+- Self-hosted GitHub Actions runner, repointed CI off hosted-runner billing (GL-47)
+- One-shot `migrate` service in `docker-compose.yml` so a clean deploy provisions its own schema (GL-48)
+
+### Changed
+
+- `DATABASE_URL` and the connection pool fixed to use the configured database instead of defaulting elsewhere (GL-05)
+- `docker-compose.yml` `depends_on` now gates on container health, not just start order (GL-06)
+- Hardcoded compose environment overrides removed in favor of `.env` (GL-07)
+- Dockerfile hardened (non-root user, multi-stage build, explicit build targets) (GL-14, GL-48)
+- `RepoCloner` fixed for path handling, event-loop blocking, and cross-platform disk-usage checks (GL-15)
+- `EmailNotifier` SMTP security (`SMTP_SECURE` / `requireTLS`) and environment documentation (GL-16)
+- `Discovery` interface camelCase/snake_case inconsistency resolved end to end (GL-18)
+- `SlackNotifier` migrated to Block Kit (GL-19)
+- `AlertOrchestrator` assessment parameter properly typed (GL-21)
+- `ReportGenerator` logic corrected (GL-22)
+- `deploy.sh` build step fixed (GL-23)
+- `tsconfig` `moduleResolution` corrected (GL-25)
+- README CI badge replaced with a real Shields.io endpoint against the live workflow (GL-26)
+- `seed-demo` `source_id` bug fixed (GL-27)
+- `vite.config` `cacheDir` and dev-server proxy fixed (GL-28)
+- Discovery status state machine documented and enforced (GL-33)
+- Dashboard TypeScript pinned to a supported `^5.7.0` release (GL-41)
+- Dashboard code splitting added (GL-44) and `lang` attribute added to dashboard HTML (GL-45)
+- Cross-Origin-Resource-Policy set to `cross-origin` so the CORS allowlist remains the sole cross-origin access gate for the dashboard (GL-48)
+
+### Fixed
+
+- GitHub scanner degrades gracefully with no configured tokens instead of failing (GL-08)
+- Reddit scanner resilience: exponential backoff on HTTP 429 (GL-09)
+- ArXiv scanner moved to HTTPS with proper XML parsing (GL-10)
+- Duplicated `InnovationAgent` DDL removed (GL-13)
+- README configuration key count corrected (GL-17)
+- CompetitiveReport model selection fixed (GL-20)
+- Tabler Icons webfont loading confirmed and fixed (GL-24)
+- Clean `docker compose up` on a fresh volume previously had no schema-provisioning step, crashing the scheduler container; fixed with a gated `migrate` service and explicit build targets (GL-48)
+
+### Security
+
+- Admin API endpoints rate-limited separately from general traffic (GL-11, GL-36)
+- SMTP connections enforce TLS where configured (GL-16)
+- Security headers via helmet, CSP, and `X-Frame-Options: DENY` (GL-42)
+- CORS restricted to a configured origin allowlist (GL-43)
+- Dependency vulnerability scanning in CI (GL-37)
+
+### Process
+
+- Phase 3 SDLC audit (hard gate) run against the full repository: all 14 SHIP-blocking gaps from the original audit resolved, gate status PASS (GL-29)
+- All 47 GL-id branches pushed, opened as individual PRs, and merged in dependency order with CI passing on each; `main` verified to match the final merged state (GL-31)
+- End-to-end docker-compose smoke test (GL-30): container startup, `/health`, and `/api/v1/discoveries` verified; the HackerNews-scan storage and InnovationAgent-cycle acceptance legs remain blocked pending a real `OPENAI_API_KEY` or a running BitNet server
