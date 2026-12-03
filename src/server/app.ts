@@ -143,6 +143,16 @@ export function createApp() {
         },
       },
       frameguard: { action: 'deny' },
+      // GL-30: helmet defaults Cross-Origin-Resource-Policy to
+      // 'same-origin', which browsers enforce independently of CORS --
+      // it silently blocked the dashboard (a different-port origin) from
+      // fetching this API even though CORS_ORIGINS explicitly allows it,
+      // surfacing in-browser as a generic 'Failed to fetch' with no CORS
+      // error logged (curl/node http ignore CORP, so this only showed up
+      // under an actual browser smoke test). The explicit CORS allowlist
+      // above is the real access control; CORP is set to 'cross-origin'
+      // so it stops acting as a second, redundant gate.
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
   // CORS_ORIGINS is a comma-separated allowlist. In production, an unset or
