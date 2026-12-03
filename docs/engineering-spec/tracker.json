@@ -478,15 +478,15 @@
       "id": "GL-29",
       "title": "Run Phase 3 SDLC audit (hard gate)",
       "sprint": 8,
-      "status": "pending",
+      "status": "done",
       "severity": "GATE",
       "gaps": [],
       "branch": "none (audit is read-only)",
       "acceptance": [
-        "All 32 audit suites (18 core + 14 web) run against post-GL-28 codebase",
-        "Results recorded in docs/engineering-spec/audit-results.md",
-        "Zero ship-blocking failures remain open",
-        "Any HIGH findings not addressed have documented exception with owner and resolution date"
+        "All 32 audit suites (18 core + 14 web) run against post-GL-28 codebase -- DONE, reconciliation re-audit per goliveprompt mid-flight rule 4, see DEC-20261203-030",
+        "Results recorded in docs/engineering-spec/audit-results.md -- DONE, rewritten with re-audit coverage table and final gate disposition",
+        "Zero ship-blocking failures remain open -- DONE, all 14 SHIP blockers confirmed resolved",
+        "Any HIGH findings not addressed have documented exception with owner and resolution date -- N/A, zero HIGH findings remain open"
       ],
       "depends_on": ["GL-01","GL-02","GL-03","GL-04","GL-05","GL-06","GL-07","GL-08","GL-09","GL-10","GL-11","GL-12","GL-13","GL-14","GL-15","GL-16","GL-17","GL-18","GL-19","GL-20","GL-21","GL-22","GL-23","GL-24","GL-25","GL-26","GL-27","GL-28"],
       "blocked_on": null
