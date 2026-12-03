@@ -505,22 +505,13 @@ npm run db:migrate:create <name>  # scaffold a new migration file
 
 New schema changes from this point forward go in a new migration file (`npm run db:migrate:create <name>`), never as an edit to `schema.sql`.
 
-### pgvector (optional)
+### pgvector
 
-To activate the vector-based duplicate detection in the Innovation Agent, enable the pgvector extension in your Postgres instance:
+Vector-based duplicate detection in the Innovation Agent is set up automatically by the migrations, no manual steps required. `1796187299000_enable-pgvector.cjs` enables the pgvector extension before `concept_embedding vector(1536)` is created, and `1796270000000_enable-pgvector-index.cjs` builds an HNSW index on that column afterward (GL-04).
 
-```sql
-CREATE EXTENSION IF NOT EXISTS vector;
-```
+HNSW, not IVFFlat. IVFFlat trains its cluster lists once, at `CREATE INDEX` time; building it against an empty table, which is what a fresh migration run always does, produces degenerate lists that silently return zero rows for queries that should match, even once real proposals exist, until the index is manually rebuilt. HNSW has no training phase, so it carries no such empty-table failure mode. This was verified directly against a seeded row before HNSW replaced IVFFlat here: the IVFFlat index returned zero matches where a forced sequential scan returned the correct one.
 
-The `concept_embedding vector(1536)` column is already present in the schema. The IVFFlat index definition is included in the schema file as a comment — uncomment it after enabling the extension and populating a meaningful number of rows (100+):
-
-```sql
-CREATE INDEX idx_innovation_proposals_embedding
-  ON innovation_proposals USING ivfflat (concept_embedding vector_cosine_ops) WITH (lists = 100);
-```
-
-Without pgvector, the system falls back to an LLM-based duplicate check against the 10 most recent proposals. The behavior is functionally equivalent at low proposal volumes.
+If the embeddings API is unavailable for any reason (for example, running in `bitnet` mode with no OpenAI key and no local embeddings endpoint), the system falls back to an LLM-based duplicate check against the 10 most recent proposals. The behavior is functionally equivalent at low proposal volumes.
 
 ---
 
