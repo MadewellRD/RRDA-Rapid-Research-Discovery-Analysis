@@ -16,6 +16,7 @@ import { HackerNewsScanner } from '../scanners/HackerNewsScanner.js';
 import { RedditScanner } from '../scanners/RedditScanner.js';
 import { ArxivScanner } from '../scanners/ArxivScanner.js';
 import { Discovery } from '../types/index.js';
+import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
 
 dotenv.config();
 
@@ -127,7 +128,15 @@ async function runScan(source: SourceKey, jobId: string): Promise<void> {
   }
 }
 
-export function createApp() {
+export interface AppDeps {
+  /** Overrides for the /api/v1/scanners router (tests inject a fake store). */
+  scanners?: ScannerRouterDeps;
+}
+
+// Admin-protected path prefixes: share the admin rate limiter and API key gate.
+const ADMIN_PREFIXES = ['/api/v1/admin', '/api/v1/scanners'];
+
+export function createApp(appDeps: AppDeps = {}) {
   const app = express();
 
   app.use(
@@ -173,14 +182,15 @@ export function createApp() {
   app.use(express.json());
 
   // ──────────────────── General (non-admin) rate limiter ────────────────────
-  // 100 req/min per IP on everything except /api/v1/admin, which has its own
-  // stricter limiter registered further down. RateLimit-* headers via standardHeaders.
+  // 100 req/min per IP on everything except the admin prefixes
+  // (/api/v1/admin, /api/v1/scanners), which share their own stricter limiter
+  // registered further down. RateLimit-* headers via standardHeaders.
   const generalRateLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: 100,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req: Request) => req.path.startsWith('/api/v1/admin'),
+    skip: (req: Request) => ADMIN_PREFIXES.some((prefix) => req.path.startsWith(prefix)),
     message: { error: 'Too many requests, please try again later.' },
   });
   app.use(generalRateLimiter);
@@ -356,9 +366,10 @@ export function createApp() {
     legacyHeaders: false,
     message: { error: 'Too many requests, please try again later.' },
   });
-  app.use('/api/v1/admin', adminRateLimiter);
+  // UPG-02: /api/v1/scanners shares the admin limiter (one budget) and key.
+  app.use(ADMIN_PREFIXES, adminRateLimiter);
 
-  app.use('/api/v1/admin', (req: Request, res: Response, next) => {
+  app.use(ADMIN_PREFIXES, (req: Request, res: Response, next) => {
     const apiKey = process.env.API_KEY;
     if (!apiKey) {
       res.status(503).json({ error: 'Admin endpoints disabled: API_KEY env var not configured' });
@@ -371,6 +382,8 @@ export function createApp() {
     }
     next();
   });
+
+  app.use('/api/v1/scanners', createScannerRouter(appDeps.scanners));
 
   app.post('/api/v1/admin/scans', async (req: Request, res: Response) => {
     const source = req.body?.source as SourceKey | undefined;
