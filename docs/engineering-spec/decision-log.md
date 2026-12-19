@@ -847,6 +847,18 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 ---
 
+## DEC-20261219-005
+
+- **RRDA component and decision statement**: UPG-07 RSS/Atom feed scanner type. Ratify `RssFeedScanner` (kind `rss`, type `rss`, non-built-in): RSS 2.0 and Atom 1.0 via fast-xml-parser, CDATA and Atom text constructs, link resolution through xml:base and the feed's site link, lenient date parsing that never fails the scan, dedup within the feed and against `discoveries.url` across all sources, `titleFilter` and `maxItems`; fetch through the UPG-06 guard; registered in `kinds.ts`.
+- **Tier and tolerance basis**: Tier 1, Normal. Additive, reversible. Dedup is cross-source by URL (acceptance says "against existing discoveries"), so an article already stored from HN or another feed is not re-assessed by the LLM; a failed lookup degrades to the store's `ON CONFLICT (source, url)` instead of failing the run.
+- **Framework basis**: Scrum Guide (Definition of Done per acceptance bullet); DevOps/SRE change management (degraded mode over hard failure for a non-critical dependency).
+- **Ground truth queried**: UPG-07 acceptance; `discoveries` schema; fast-xml-parser 5.12.1 behaviour verified by fixture tests (`src/__tests__/fixtures/feeds/rss2.xml`, `atom.xml`). Local run: `npm test` 18 files / 159 tests pass, build 0, lint 0 errors, audit 0. Live smoke (not the gate): `github.com/nodejs/node/releases.atom` parsed, 10 entries, healthy. As of 2026-12-19.
+- **Action**: Branch `upg/upg-07-rss-scanner` stacked on `upg/upg-06-generic-api-scanner`; draft PR; merges after UPG-06.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if RSS 1.0 (RDF) feeds are needed (currently rejected as unsupported format).
+
+---
+
 ## DEC-20261219-006
 
 - **RRDA component and decision statement**: Should operator-defined scanners (UPG-06, UPG-07) be allowed to reach internal networks (loopback, RFC 1918, link-local, ULA) through a deployment-level opt-out such as `SCANNER_ALLOW_PRIVATE_NETWORKS=true`?
