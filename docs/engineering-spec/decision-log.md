@@ -794,3 +794,27 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 
 
+
+---
+
+## DEC-20261219-001
+
+- **RRDA component and decision statement**: Upgrades program, Sprint 1 (UPG-01, UPG-02, UPG-03, UPG-05). Sprint 1 pre-implementation audit gate declared PASS on commit `4b35704`, and Sprint 1 scope fixed at the roadmap acceptance criteria plus the derived contract items needed by Sprint 2 (UPG-04 test-before-save and dynamic forms): `GET /api/v1/scanners/kinds`, `POST /api/v1/scanners/test`, and `scanner_configs` columns `built_in`, `last_run_at`, `last_run_status`, `last_run_error`, `last_health`.
+- **Tier and tolerance basis**: The new `/api/v1/scanners` routes are a public API contract change, which the protocol places at Tier 2. They are not PM-ratified here: Will authorized execution of Sprints 1 and 2 directly on 2026-12-19 ("Lets Begin Sprints 1 & 2"), and the routes are the acceptance criteria of UPG-03 and UPG-04 as written in `upgrades-roadmap.md`. No tolerance band is declared for the upgrades program (audit finding UA-08), so the derived additions are recorded here for review rather than treated as Tier 0. They are additive and reversible (no existing route or column changes shape).
+- **Framework basis**: PRINCE2 manage by exception and stage boundaries (audit as the stage gate); PMBOK 7 Planning performance domain (scope baseline = roadmap acceptance criteria); ITIL 4 change enablement, normal change.
+- **Ground truth queried**: repo `main` at `4b35704` cloned fresh; `npm ci`, `npm test` (11 files, 43 tests), `npm run build` (exit 0), `npm run lint` (0 errors), `npm audit --audit-level=high` (exit 0); `src/scheduler/index.ts`, `src/server/app.ts`, `src/core/RDACore.ts` (`ON CONFLICT (source, url)`), `src/database/schema.sql` (`UNIQUE(source, url)`), Dockerfile and docker-compose process split; `upgrades-roadmap.md`, `program-state.md`, `gaps.md`, `audit-results.md`, this log. As of 2026-12-19T07:40Z.
+- **Action**: Audit addendum appended to `audit-results.md` (findings UA-01 to UA-08 with owners). Scanner plugin contract frozen in `scanner-plugin-contract.md` and shared with the Sprint 2 thread. `upgrades-roadmap.md` added to `docs/engineering-spec/` so the UPG acceptance criteria are versioned with the code.
+- **Reversibility**: Reversible. Documentation and scope record only.
+- **Owner and review trigger**: Owner Will (scope authority); PM Desk Sprint 1 thread executes. Reopens if Will rejects the derived API additions, or at the Sprint 1-2 gate.
+
+---
+
+## DEC-20261219-002
+
+- **RRDA component and decision statement**: UPG-01 scanner plugin interface and registry. Introduce `ScannerPlugin`, `ScannerRegistry`, `ScannerFactory` (kind registry in `kinds.ts`), optional `BaseScannerPlugin`, and refactor GitHub, Hacker News, Reddit and ArXiv scanners to implement the plugin contract with Zod config schemas whose built-in defaults reproduce the pre-UPG-01 hardcoded scheduler values exactly. Add `zod@^4.6.7` with an npm override for openai's optional zod peer.
+- **Tier and tolerance basis**: Tier 1, Normal. Internal interface; no route, schema or runtime behavior change in this item (scheduler still calls the same scan methods with the same arguments). The dependency override is the non-obvious part: zod 3.x fails the CI audit gate (GHSA-mrhx-c7xc-m3w5, high), and `openai@4` declares `zod@^3.23.8` as peerOptional for `openai/helpers/zod`, which RRDA never imports (repo grep: no `helpers/zod`, no `zodResponseFormat`). Upgrading openai to v7 (peer `^3.25 || ^4.0`) would also resolve it but is a three-major SDK change to the LLM client, outside UPG-01's blast radius; the scoped override is the correct path now and is reversible the moment openai is upgraded.
+- **Framework basis**: DevOps/SRE change management (blast-radius limit: no behavior change, override scoped to a single package); Scrum Guide (increment meets the item's Definition of Done).
+- **Ground truth queried**: four scanner sources and their test suites; scheduler call sites and arguments; `npm view openai@latest peerDependencies`; `npm ls zod` (`openai@4.104.0 overridden`, `zod@4.6.7 deduped`); `npm ci` from clean; `npm audit --audit-level=high` exit 0. As of 2026-12-19.
+- **Action**: Branch `upg/upg-01-scanner-plugin-arch`. 13 test files / 73 tests passing (30 new: registry, factory, validate, scan delegation, healthCheck per scanner; existing ArxivScanner and RedditScanner suites unchanged and passing). `npm run build` exit 0, lint 0 errors.
+- **Reversibility**: Reversible. Revert the PR; no data or schema touched.
+- **Owner and review trigger**: Owner PM Desk Sprint 1 thread. Reopens when openai is upgraded past v4 (drop the override), or if a Sprint 2 kind cannot be expressed through `ScannerKindDefinition`.

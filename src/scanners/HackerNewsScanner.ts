@@ -1,5 +1,34 @@
 import logger from '../logger.js';
+import { z } from 'zod';
 import { Discovery } from '../types/index.js';
+import { BaseScannerPlugin, probeHealth } from './BaseScannerPlugin.js';
+import type { ScannerKindDefinition } from './ScannerFactory.js';
+import { HealthStatus, ScannerConfigRecord, ScannerType } from './ScannerPlugin.js';
+
+/**
+ * UPG-01: per-instance config. Front page and (optionally) Show HN are
+ * scanned every pass; a non-empty `keywords` list adds an Algolia keyword
+ * search pass with `keywordMinScore`.
+ */
+export const hackerNewsConfigSchema = z.object({
+  frontPageMinScore: z.number().int().min(0).default(100),
+  includeShowHN: z.boolean().default(true),
+  showHNMinScore: z.number().int().min(0).default(20),
+  keywords: z.array(z.string().min(1)).default([]),
+  keywordMinScore: z.number().int().min(0).default(10),
+});
+export type HackerNewsPluginConfig = z.infer<typeof hackerNewsConfigSchema>;
+
+/** Built-in record; mirrors the pre-UPG-01 hardcoded scheduler values. */
+export const hackerNewsDefaultRecord: ScannerConfigRecord = {
+  scannerId: 'hackernews',
+  kind: 'hackernews',
+  displayName: 'Hacker News',
+  enabled: true,
+  schedule: '0 * * * *',
+  config: { frontPageMinScore: 100, includeShowHN: true, showHNMinScore: 20, keywords: [], keywordMinScore: 10 },
+  builtIn: true,
+};
 
 interface HNItem {
   id: number;
@@ -34,12 +63,38 @@ export interface HackerNewsScanConfig {
   includeAskHN?: boolean;
 }
 
-export class HackerNewsScanner {
+export class HackerNewsScanner extends BaseScannerPlugin<HackerNewsPluginConfig> {
+  readonly type: ScannerType = 'api';
   private baseUrl = 'https://hacker-news.firebaseio.com/v0';
   private algoliaUrl = 'https://hn.algolia.com/api/v1';
 
-  constructor() {
+  constructor(record: ScannerConfigRecord = hackerNewsDefaultRecord) {
+    super(record, hackerNewsConfigSchema);
     logger.info('📰 Hacker News Scanner initialized');
+  }
+
+  /** UPG-01 ScannerPlugin.scan(): front page, Show HN, then keyword search. */
+  async scan(): Promise<Discovery[]> {
+    const settings = this.settings;
+    const discoveries = await this.scanFrontPage({ minScore: settings.frontPageMinScore });
+    if (settings.includeShowHN) {
+      discoveries.push(...(await this.scanShowHN(settings.showHNMinScore)));
+    }
+    if (settings.keywords.length > 0) {
+      discoveries.push(...(await this.searchByKeywords(settings.keywords, settings.keywordMinScore)));
+    }
+    return discoveries;
+  }
+
+  /** Healthy when the Firebase API answers maxitem.json with a number. */
+  async healthCheck(): Promise<HealthStatus> {
+    return probeHealth(async () => {
+      const response = await fetch(`${this.baseUrl}/maxitem.json`);
+      if (!response.ok) throw new Error(`Hacker News API returned HTTP ${response.status}`);
+      const maxItem = (await response.json()) as unknown;
+      if (typeof maxItem !== 'number') throw new Error('Hacker News API returned an unexpected payload');
+      return `max item ${maxItem}`;
+    });
   }
 
   async scanFrontPage(config: HackerNewsScanConfig = {}): Promise<Discovery[]> {
@@ -236,3 +291,12 @@ export class HackerNewsScanner {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 }
+
+export const definition: ScannerKindDefinition = {
+  kind: 'hackernews',
+  type: 'api',
+  displayName: 'Hacker News',
+  builtIn: true,
+  configSchema: hackerNewsConfigSchema,
+  create: (record) => new HackerNewsScanner(record),
+};

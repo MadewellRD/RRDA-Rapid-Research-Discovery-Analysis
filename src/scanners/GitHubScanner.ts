@@ -1,6 +1,33 @@
 import logger from '../logger.js';
 import { Octokit } from '@octokit/rest';
+import { z } from 'zod';
 import { Discovery } from '../types/index.js';
+import { BaseScannerPlugin, probeHealth } from './BaseScannerPlugin.js';
+import type { ScannerKindDefinition } from './ScannerFactory.js';
+import { HealthStatus, ScannerConfigRecord, ScannerType } from './ScannerPlugin.js';
+
+/**
+ * UPG-01: per-instance config. `languages`/`since` drive the trending scan;
+ * a non-empty `keywords` list adds a keyword search pass with `minStars`.
+ */
+export const githubConfigSchema = z.object({
+  languages: z.array(z.string().min(1)).min(1).default(['typescript', 'javascript', 'python']),
+  since: z.enum(['daily', 'weekly', 'monthly']).default('daily'),
+  keywords: z.array(z.string().min(1)).default([]),
+  minStars: z.number().int().min(0).default(10),
+});
+export type GitHubPluginConfig = z.infer<typeof githubConfigSchema>;
+
+/** Built-in record; mirrors the pre-UPG-01 hardcoded scheduler values. */
+export const githubDefaultRecord: ScannerConfigRecord = {
+  scannerId: 'github',
+  kind: 'github',
+  displayName: 'GitHub Trending',
+  enabled: true,
+  schedule: '*/15 * * * *',
+  config: { languages: ['typescript', 'javascript', 'python'], since: 'daily', keywords: [], minStars: 10 },
+  builtIn: true,
+};
 
 export interface GitHubScanConfig {
   trending?: {
@@ -13,13 +40,16 @@ export interface GitHubScanConfig {
   };
 }
 
-export class GitHubScanner {
+export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
+  readonly type: ScannerType = 'api';
   private octokit: Octokit;
   private accountIndex: number = 0;
   private accounts: Array<{ token: string; username: string }>;
-  private enabled: boolean;
+  /** False when no GitHub tokens are configured (GL-08 graceful degradation). */
+  private hasCredentials: boolean;
 
-  constructor() {
+  constructor(record: ScannerConfigRecord = githubDefaultRecord) {
+    super(record, githubConfigSchema);
     // Multi-account support for rate limit distribution
     this.accounts = [
       {
@@ -33,7 +63,7 @@ export class GitHubScanner {
     ].filter(account => account.token && account.username);
 
     if (this.accounts.length === 0) {
-      this.enabled = false;
+      this.hasCredentials = false;
       logger.warn(
         '⚠️  GitHubScanner disabled: no GitHub tokens configured. ' +
         'Set GITHUB_TOKEN_1 (and GITHUB_USERNAME_1) in your environment to enable GitHub scanning.'
@@ -43,7 +73,7 @@ export class GitHubScanner {
       return;
     }
 
-    this.enabled = true;
+    this.hasCredentials = true;
 
     // Start with first account
     this.octokit = new Octokit({
@@ -51,6 +81,33 @@ export class GitHubScanner {
     });
 
     logger.info(`🐙 GitHub Scanner initialized with ${this.accounts.length} account(s)`);
+  }
+
+  /**
+   * UPG-01 ScannerPlugin.scan(): trending pass for the configured languages,
+   * plus a keyword search pass when keywords are configured.
+   */
+  async scan(): Promise<Discovery[]> {
+    const settings = this.settings;
+    const discoveries = await this.scanTrending({ languages: settings.languages, since: settings.since });
+    if (settings.keywords.length > 0) {
+      discoveries.push(...(await this.searchByKeywords(settings.keywords, settings.minStars)));
+    }
+    return discoveries;
+  }
+
+  /** Healthy when a token is configured and the API reports remaining quota. */
+  async healthCheck(): Promise<HealthStatus> {
+    return probeHealth(async () => {
+      if (!this.hasCredentials) {
+        throw new Error('No GitHub tokens configured (set GITHUB_TOKEN_1 and GITHUB_USERNAME_1)');
+      }
+      const rate = await this.checkRateLimit();
+      if (rate.remaining <= 0) {
+        throw new Error(`GitHub rate limit exhausted until ${rate.reset.toISOString()}`);
+      }
+      return `${rate.remaining}/${rate.limit} requests remaining`;
+    });
   }
 
   /**
@@ -93,7 +150,7 @@ export class GitHubScanner {
    * Scan GitHub trending repositories
    */
   async scanTrending(config: GitHubScanConfig['trending'] = {}): Promise<Discovery[]> {
-    if (!this.enabled) {
+    if (!this.hasCredentials) {
       logger.warn('⚠️  GitHubScanner.scanTrending skipped: no GitHub tokens configured.');
       return [];
     }
@@ -172,7 +229,7 @@ export class GitHubScanner {
    * Search GitHub by keywords
    */
   async searchByKeywords(keywords: string[], minStars: number = 10): Promise<Discovery[]> {
-    if (!this.enabled) {
+    if (!this.hasCredentials) {
       logger.warn('⚠️  GitHubScanner.searchByKeywords skipped: no GitHub tokens configured.');
       return [];
     }
@@ -298,3 +355,12 @@ export class GitHubScanner {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 }
+
+export const definition: ScannerKindDefinition = {
+  kind: 'github',
+  type: 'api',
+  displayName: 'GitHub',
+  builtIn: true,
+  configSchema: githubConfigSchema,
+  create: (record) => new GitHubScanner(record),
+};
