@@ -355,19 +355,23 @@ npm run seed:demo    # Seed the database with synthetic data for UI exploration
 
 ## Scheduler internals
 
-The `InnovationScheduler` (`src/scheduler/index.ts`) owns all background cron jobs. It runs as a separate process from the API and uses a `Set` to prevent overlapping runs — if a GitHub scan is still in progress when the next GitHub cron fires, the new run is skipped rather than queued.
+The `InnovationScheduler` (`src/scheduler/InnovationScheduler.ts`, started by `src/scheduler/index.ts`) owns all background cron jobs. It runs as a separate process from the API.
 
-| Job | Schedule | Timezone |
-|---|---|---|
-| GitHub scan | Every 15 minutes | PT |
-| HackerNews scan | Every hour | PT |
-| Reddit scan | Every 6 hours | PT |
-| ArXiv scan | Daily at midnight | PT |
-| Innovation Agent | Every 20 minutes | PT |
-| Daily digest | 8 AM daily | PT |
-| Weekly report | 9 AM every Monday | PT |
+**Scanners are configuration, not code.** The scanner set, each scanner's parameters, its cron schedule and its enabled flag live in the `scanner_configs` table (seeded with GitHub, Hacker News, Reddit and ArXiv) and are managed through `/api/v1/scanners` (admin key required). The scheduler polls `scanner_configs` every `SCANNER_CONFIG_POLL_MS` (default 30 s, max 60 s) and creates, replaces or destroys each scanner's cron task as rows are added, changed, disabled or deleted, with no restart. A row whose config no longer validates is unscheduled and logged rather than run on stale settings.
 
-All scan frequencies are seeded into the `config` table and can be changed live from the dashboard without restarting the scheduler.
+Each scanner has its own overlap guard keyed by its id: if a scan is still in progress when its next cron fires, the new run is skipped rather than queued. Every run records `last_run_at`, `last_run_status`, `last_run_error` and a derived health status on its row, which `GET /api/v1/scanners` reports. On SIGINT/SIGTERM the scheduler stops polling, destroys every cron task and waits up to `SCHEDULER_SHUTDOWN_GRACE_MS` (default 30 s) for in-flight scans before closing the database pool.
+
+| Job | Default schedule | Timezone | Source |
+|---|---|---|---|
+| GitHub scan | Every 15 minutes | PT | `scanner_configs` row `github` |
+| HackerNews scan | Every hour | PT | `scanner_configs` row `hackernews` |
+| Reddit scan | Every 6 hours | PT | `scanner_configs` row `reddit` |
+| ArXiv scan | Daily at midnight | PT | `scanner_configs` row `arxiv` |
+| Innovation Agent | Every 20 minutes | PT | fixed |
+| Daily digest | 8 AM daily | PT | fixed |
+| Weekly report | 9 AM every Monday | PT | fixed |
+
+The older `SCAN_*` and `*_SCAN_FREQUENCY` keys in the `config` table are not read by the scheduler; `scanner_configs` is the only source of scanner configuration.
 
 **Domain filter** — before any LLM call, each discovery's title and description are checked against ~60 domain keywords across five categories: AI/ML, devtools, cloud infrastructure, enterprise software, and the development ecosystem. Discoveries that don't match any keyword are stored as `NOISE` and skipped. This is the primary cost control mechanism.
 
