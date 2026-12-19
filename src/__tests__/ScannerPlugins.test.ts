@@ -35,11 +35,14 @@ afterEach(() => {
 
 describe('ScannerFactory (UPG-01)', () => {
   it('registers exactly the four built-in kinds, each type api and builtIn', () => {
-    expect(listKinds().map((k) => k.kind).sort()).toEqual(['arxiv', 'github', 'hackernews', 'reddit']);
-    for (const def of listKinds()) {
-      expect(SCANNER_TYPES).toContain(def.type);
-      expect(def.builtIn).toBe(true);
-    }
+    const builtIns = listKinds().filter((k) => k.builtIn);
+    expect(builtIns.map((k) => k.kind).sort()).toEqual(['arxiv', 'github', 'hackernews', 'reddit']);
+    for (const def of listKinds()) expect(SCANNER_TYPES).toContain(def.type);
+    for (const def of builtIns) expect(def.type).toBe('api');
+  });
+
+  it('registers the operator-defined kinds as non-built-in (UPG-06)', () => {
+    expect(listKinds().filter((k) => !k.builtIn).map((k) => k.kind).sort()).toEqual(['api']);
   });
 
   it.each(BUILT_INS)('createScanner($kind) builds a ScannerPlugin carrying the record fields', (record) => {
