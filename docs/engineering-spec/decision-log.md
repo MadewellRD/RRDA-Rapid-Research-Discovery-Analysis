@@ -907,3 +907,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: UPG-06 branch: `privateHostAllowlist()` parses entries (explicit port required, malformed entries logged and ignored, fail closed); match on lowercased host and effective port (80/443 defaults); offline and fetch-time checks honour it; each redirect hop is matched on its own, so a listed host cannot redirect into an unlisted internal one; a blanket boolean opt-out does not exist. `.env.example` documents the variable. Tests: 5 new cases in `networkGuard.test.ts`.
 - **Reversibility**: Reversible. Emptying the variable restores strict behaviour; reverting the code is self-contained.
 - **Owner and review trigger**: Will. Reopens if an operator needs wildcard or CIDR entries, or on any SSRF finding.
+
+---
+
+## DEC-20261219-011
+
+- **RRDA component and decision statement**: UPG-04 dashboard scanner management UI. Ratify a Scanners tab in the dashboard settings that lists scanners and manages them through the merged UPG-03 API: add (schema-driven config form, save gated on a passing dry run of the exact current config), inline edit (enabled, schedule, config), delete with confirmation (built-ins offer Disable), per-scanner test with sample results.
+- **Tier and tolerance basis**: Tier 1, Normal. Additive dashboard change over an existing, merged API; no route, schema or backend change; reversible by reverting the PR. The harder path was chosen on purpose: config forms are generated from the JSON Schema served by `GET /api/v1/scanners/kinds` instead of hand-written per type, so a new scanner kind needs no dashboard change, and Save is gated on a passing test of the current config rather than offering an optional test button.
+- **Framework basis**: Scrum Guide (Definition of Done per acceptance bullet, tests per bullet); DevOps/SRE change management (a scanner that cannot be fetched is never saved from the UI).
+- **Ground truth queried**: UPG-04 acceptance; merged `scannerRoutes.ts` (`z.toJSONSchema(..., { io: 'input', unrepresentable: 'any' })`) and contract C-4/C-5 on `main` 74c52d7; schemas of all six registered kinds generated from the real Zod definitions and used as the form fixtures. Local run after rebase onto 74c52d7: dashboard `npm test` 7 files / 31 tests pass, `tsc && vite build` exit 0, `npm audit --audit-level=high` exit 0. As of 2026-12-19.
+- **Action**: Branch `upg/upg-04-scanner-dashboard` based on main 74c52d7; draft PR.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if a kind emits a JSON Schema shape the form cannot render (it falls back to a JSON editor per field and a raw JSON mode for the whole config).
