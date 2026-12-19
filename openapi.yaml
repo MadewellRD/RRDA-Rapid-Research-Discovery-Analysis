@@ -18,6 +18,7 @@ tags:
   - name: Sources
   - name: Jobs
   - name: Admin
+  - name: Scanners
 security: []
 paths:
   /:
@@ -346,6 +347,52 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/scanners:
+    get:
+      tags: [Scanners]
+      summary: List scanner configurations
+      description: >
+        UPG-02. Every scanner in scanner_configs with its schedule, enabled
+        flag, last run and last health check. Admin endpoint: requires
+        ApiKeyAuth; shares the admin rate limit (20 requests/minute per IP).
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scanners:
+                    type: array
+                    items: { $ref: "#/components/schemas/ScannerSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /api/v1/scanners/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{1,99}$" }
+    get:
+      tags: [Scanners]
+      summary: Get one scanner configuration
+      description: >
+        UPG-02. Scanner detail including its full config. Secret config values
+        are masked as "••••••••". Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScannerDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -355,7 +402,55 @@ components:
       description: >
         Also accepted as "Authorization: Bearer <API_KEY>". Compared against
         the server's API_KEY env var; admin routes return 503 if it is unset.
+  responses:
+    Unauthorized:
+      description: Missing or wrong API key
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    TooManyRequests:
+      description: Too many requests
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
   schemas:
+    ScannerHealthStatus:
+      type: object
+      required: [healthy, checkedAt]
+      properties:
+        healthy: { type: boolean }
+        checkedAt: { type: string, format: date-time }
+        latencyMs: { type: integer }
+        message: { type: string }
+    ScannerSummary:
+      type: object
+      properties:
+        id: { type: string, example: "github" }
+        name: { type: string, example: "GitHub Trending" }
+        kind: { type: string, example: "github", description: "Scanner kind (factory key); scanner_configs.scanner_type" }
+        type: { type: string, enum: [rss, api, scraper, webhook, custom] }
+        enabled: { type: boolean }
+        schedule: { type: string, example: "*/15 * * * *" }
+        builtIn: { type: boolean, description: "Built-in scanners can be disabled but not deleted" }
+        lastRunAt: { type: string, format: date-time, nullable: true }
+        lastRunStatus: { type: string, enum: [success, failure], nullable: true }
+        health:
+          allOf: [{ $ref: "#/components/schemas/ScannerHealthStatus" }]
+          nullable: true
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ScannerDetail:
+      allOf:
+        - $ref: "#/components/schemas/ScannerSummary"
+        - type: object
+          properties:
+            config: { type: object, additionalProperties: true }
+            lastRunError: { type: string, nullable: true }
     ErrorResponse:
       type: object
       properties:

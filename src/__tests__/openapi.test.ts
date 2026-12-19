@@ -63,6 +63,8 @@ describe('GET /api/v1/docs (src/server/app.ts)', () => {
       ['/api/v1/admin/discoveries/{id}/archive', 'patch'],
       ['/api/v1/admin/config', 'get'],
       ['/api/v1/admin/config', 'patch'],
+      ['/api/v1/scanners', 'get'],
+      ['/api/v1/scanners/{id}', 'get'],
     ];
 
     for (const [route, method] of expected) {
