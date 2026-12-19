@@ -210,7 +210,11 @@ paths:
               properties:
                 source:
                   type: string
-                  enum: [github, hackernews, reddit, arxiv]
+                  description: >
+                    Any configured scanner id (GET /api/v1/scanners), built-in
+                    or operator-defined. The scan uses that scanner's stored
+                    configuration (UPG-03).
+                  example: github
       responses:
         "202":
           description: Scan queued
@@ -223,7 +227,7 @@ paths:
                   status: { type: string, example: "queued" }
                   source: { type: string, example: "github" }
         "400":
-          description: Invalid source
+          description: Missing source, or source is not a configured scanner id
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
@@ -370,6 +374,98 @@ paths:
                     items: { $ref: "#/components/schemas/ScannerSummary" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+    post:
+      tags: [Scanners]
+      summary: Create a scanner
+      description: >
+        UPG-03. Creates an operator-defined scanner. The config is validated
+        against the kind's schema (GET /api/v1/scanners/kinds) and then by the
+        scanner's own validate(); schema defaults are applied before saving.
+        The scheduler picks the new scanner up within its config poll
+        interval (default 30 s), without a restart. Admin endpoint.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScannerCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScannerDetail" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: A scanner with this id already exists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /api/v1/scanners/kinds:
+    get:
+      tags: [Scanners]
+      summary: List scanner kinds
+      description: >
+        UPG-03. Every scanner kind this build can instantiate, with a JSON
+        Schema for its config (drives the dashboard's dynamic forms). Admin
+        endpoint.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kinds:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind: { type: string, example: "arxiv" }
+                        type: { type: string, enum: [rss, api, scraper, webhook, custom] }
+                        displayName: { type: string }
+                        builtIn: { type: boolean }
+                        configSchema: { type: object, additionalProperties: true, description: "JSON Schema (draft 2020-12)" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /api/v1/scanners/test:
+    post:
+      tags: [Scanners]
+      summary: Dry-run an unsaved scanner config
+      description: >
+        UPG-03. Validates the config, runs a health check and one scan pass,
+        and returns up to 5 raw results. Nothing is saved, assessed or
+        stored. Bounded by SCANNER_TEST_TIMEOUT_MS (default 60000). Admin
+        endpoint.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: { type: string }
+                config: { type: object, additionalProperties: true }
+                schedule: { type: string }
+      responses:
+        "200":
+          description: Dry-run result (a failed or timed-out scan is reported in `error`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScannerTestResult" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /api/v1/scanners/{id}:
     parameters:
       - name: id
@@ -392,6 +488,80 @@ paths:
               schema: { $ref: "#/components/schemas/ScannerDetail" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+    put:
+      tags: [Scanners]
+      summary: Update a scanner
+      description: >
+        UPG-03. Updates name, enabled, schedule and/or config (id and kind are
+        immutable). A config value of "••••••••" keeps the stored secret at
+        that path. Validated like create. Applied by the scheduler within its
+        config poll interval, without a restart. Admin endpoint.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScannerUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScannerDetail" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+    delete:
+      tags: [Scanners]
+      summary: Delete a scanner
+      description: >
+        UPG-03. Deletes an operator-defined scanner. Built-in scanners cannot
+        be deleted (409); disable them with PUT {"enabled": false}. Admin
+        endpoint.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Built-in scanner
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+  /api/v1/scanners/{id}/test:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{1,99}$" }
+    post:
+      tags: [Scanners]
+      summary: Dry-run a saved scanner
+      description: >
+        UPG-03. Health check plus one scan pass using the stored config;
+        returns up to 5 raw results. Nothing is assessed or stored; the
+        health result is recorded on the scanner. Bounded by
+        SCANNER_TEST_TIMEOUT_MS (default 60000). Admin endpoint.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: Dry-run result (a failed or timed-out scan is reported in `error`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScannerTestResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: The stored config no longer validates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 components:
   securitySchemes:
@@ -418,6 +588,15 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
+    ValidationError:
+      description: Request or config failed validation; Zod issues in `details`
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string }
+              details: {}
   schemas:
     ScannerHealthStatus:
       type: object
@@ -444,6 +623,38 @@ components:
           nullable: true
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    ScannerCreate:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, schedule]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{1,99}$" }
+        kind: { type: string, example: "arxiv" }
+        name: { type: string, maxLength: 200 }
+        enabled: { type: boolean, default: true }
+        schedule: { type: string, example: "0 3 * * *", description: "5-field cron, America/Los_Angeles" }
+        config: { type: object, additionalProperties: true }
+    ScannerUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, maxLength: 200 }
+        enabled: { type: boolean }
+        schedule: { type: string }
+        config: { type: object, additionalProperties: true }
+    ScannerTestResult:
+      type: object
+      properties:
+        scannerId: { type: string, nullable: true }
+        health: { $ref: "#/components/schemas/ScannerHealthStatus" }
+        sample:
+          type: array
+          maxItems: 5
+          items: { type: object, additionalProperties: true }
+        totalFound: { type: integer }
+        durationMs: { type: integer }
+        error: { type: string }
     ScannerDetail:
       allOf:
         - $ref: "#/components/schemas/ScannerSummary"

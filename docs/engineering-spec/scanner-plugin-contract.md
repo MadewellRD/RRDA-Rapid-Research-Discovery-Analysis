@@ -94,10 +94,16 @@ ScannerDetail = ScannerSummary + `{ "config": {...redacted}, "lastRunError": nul
 | POST /api/v1/scanners | `{ id, kind, name, enabled?, schedule, config }` | 201 ScannerDetail, 400, 409 duplicate id |
 | PUT /api/v1/scanners/:id | `{ name?, enabled?, schedule?, config? }` | 200 ScannerDetail, 400, 404 |
 | DELETE /api/v1/scanners/:id | | 204, 404, 409 when builtIn |
-| POST /api/v1/scanners/:id/test | | 200 TestResult, 404 |
+| POST /api/v1/scanners/:id/test | | 200 TestResult, 404, 422 |
 | POST /api/v1/scanners/test | `{ kind, config }` (unsaved) | 200 TestResult, 400 |
 
-TestResult: `{ scannerId: string | null, health: HealthStatus, sample: Discovery[] (max 5), totalFound: number, durationMs: number }`.
+TestResult: `{ scannerId: string | null, health: HealthStatus, sample: Discovery[] (max 5), totalFound: number, durationMs: number, error?: string }`. `error` is present when the scan failed or exceeded `SCANNER_TEST_TIMEOUT_MS` (default 60000); the response is still 200. `POST /:id/test` returns 422 when the stored row no longer validates, and records `health` on the row.
 
 Validation on POST/PUT: `configSchema.safeParse` (400 with Zod issues in `details`), cron validated, then `create(record).validate()`; false returns 400.
 Secrets: `redactConfig` output on GET; a value of `••••••••` on PUT keeps the stored value at that key.
+
+## C-5 Amendments from UPG-03 (2026-12-19)
+
+- `POST /api/v1/admin/scans` accepts any configured scanner id as `source` (was the four built-in names) and runs it with its stored config.
+- Column widths widened for operator-defined ids (`1796290000000_widen-scanner-source-columns.cjs`): `discoveries.source` and `scan_jobs.source` VARCHAR(100), `sources.name` VARCHAR(100), `scan_jobs.id` VARCHAR(150). A `Discovery.source` emitted by a scanner must still fit in 100 characters.
+- `src/scanners/run.ts` takes a scanner id (or `all`, or the alias `hn`) and builds scanners from `scanner_configs`.

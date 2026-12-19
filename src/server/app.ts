@@ -11,16 +11,13 @@ import swaggerUi from 'swagger-ui-express';
 import YAML from 'yaml';
 import { getPool } from '../database/pool.js';
 import { RDACore } from '../core/RDACore.js';
-import { GitHubScanner } from '../scanners/GitHubScanner.js';
-import { HackerNewsScanner } from '../scanners/HackerNewsScanner.js';
-import { RedditScanner } from '../scanners/RedditScanner.js';
-import { ArxivScanner } from '../scanners/ArxivScanner.js';
+import { createScanner } from '../scanners/ScannerFactory.js';
+import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
+import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { Discovery } from '../types/index.js';
 import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
 
 dotenv.config();
-
-type SourceKey = 'github' | 'hackernews' | 'reddit' | 'arxiv';
 
 // scanJobs are persisted in Postgres (scan_jobs table) — no in-memory state.
 
@@ -60,38 +57,24 @@ async function getHealth() {
   };
 }
 
-async function runScan(source: SourceKey, jobId: string): Promise<void> {
+/**
+ * Runs a manual scan for one configured scanner (UPG-03, audit UA-03): the
+ * scanner is built from its scanner_configs row, so manual scans use exactly
+ * the same parameters as scheduled ones.
+ */
+async function runScan(record: ScannerConfigRecord, jobId: string): Promise<void> {
   const pool = getPool();
+  const source = record.scannerId;
   await pool.query(`UPDATE scan_jobs SET status = 'running' WHERE id = $1`, [jobId]);
 
-  const core = new RDACore();
   let discoveries: Discovery[] = [];
 
   try {
-    if (source === 'github') {
-      const scanner = new GitHubScanner();
-      discoveries = await scanner.scanTrending({
-        languages: ['typescript', 'javascript', 'python'],
-        since: 'daily',
-      });
-    } else if (source === 'hackernews') {
-      const scanner = new HackerNewsScanner();
-      const frontPage = await scanner.scanFrontPage({ minScore: 50 });
-      const showHN = await scanner.scanShowHN(20);
-      discoveries = [...frontPage, ...showHN];
-    } else if (source === 'reddit') {
-      const scanner = new RedditScanner();
-      discoveries = await scanner.scanSubreddits({
-        subreddits: ['programming', 'machinelearning', 'devops', 'webdev'],
-        minScore: 50,
-      });
-    } else {
-      const scanner = new ArxivScanner();
-      discoveries = await scanner.scanCategories({
-        categories: ['cs.AI', 'cs.LG', 'cs.SE', 'cs.CL'],
-        maxResults: 12,
-      });
-    }
+    // Constructed inside the try: RDACore throws when the LLM provider is not
+    // configured, and that must mark the job failed rather than leave it
+    // 'running' with an unhandled rejection.
+    const core = new RDACore();
+    discoveries = await createScanner(record).scan();
 
     let storedCount = 0;
     for (const discovery of discoveries) {
@@ -383,12 +366,19 @@ export function createApp(appDeps: AppDeps = {}) {
     next();
   });
 
-  app.use('/api/v1/scanners', createScannerRouter(appDeps.scanners));
+  const scannerStore = appDeps.scanners?.store ?? new ScannerConfigStore();
+  app.use('/api/v1/scanners', createScannerRouter(appDeps.scanners ?? { store: scannerStore }));
 
   app.post('/api/v1/admin/scans', async (req: Request, res: Response) => {
-    const source = req.body?.source as SourceKey | undefined;
-    if (!source || !['github', 'hackernews', 'reddit', 'arxiv'].includes(source)) {
-      res.status(400).json({ error: 'source must be one of github, hackernews, reddit, arxiv' });
+    // UPG-03: any configured scanner id (built-in or operator-defined).
+    const source = req.body?.source;
+    if (typeof source !== 'string' || source.length === 0) {
+      res.status(400).json({ error: 'source must be a configured scanner id' });
+      return;
+    }
+    const stored = await scannerStore.get(source);
+    if (!stored) {
+      res.status(400).json({ error: `source must be a configured scanner id; "${source}" is not configured` });
       return;
     }
 
@@ -399,7 +389,7 @@ export function createApp(appDeps: AppDeps = {}) {
       [jobId, source]
     );
 
-    void runScan(source, jobId);
+    void runScan(stored, jobId);
 
     res.status(202).json({
       id: jobId,
