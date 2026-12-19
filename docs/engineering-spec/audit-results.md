@@ -121,3 +121,26 @@ No new findings were raised by this re-audit. No regression was found in any of 
 | UA-08 | product-requirements-desk | No sprint tolerance band is declared for the upgrades program. Under the PM Desk protocol every schedule or scope decision defaults to Tier 2. | MED | Scope is the roadmap's acceptance criteria as authorized by Will on 2026-12-19 ("Lets Begin Sprints 1 & 2"). Derived additions needed to meet Sprint 2 acceptance are logged as decisions, not silently added. DEC-20261219-001. |
 
 Suites with no Sprint 1 findings: technical-discovery, issue-planning, implementation-handoff, review-quality, ci-failure, release-operations, deployment, observability-readiness, incident-response, docs-traceability, and the 14 web suites (no dashboard change in Sprint 1).
+
+---
+
+# Upgrades Sprint 2 pre-implementation audit (UPG-04, UPG-06, UPG-07)
+
+**Audit date:** 2026-12-19
+**Auditor:** Claude Opus 5.5 (PM Desk, Sprint 2 thread)
+**Commit audited:** `4b35704` (main) plus `342024b` (UPG-01, PR 65) for the plugin contract
+**Scope:** operator-defined scanner kinds (`src/scanners/GenericApiScanner.ts`, `src/scanners/RssFeedScanner.ts`, `src/scanners/support/`), their persistence shape against `discoveries`, and the UPG-04 dashboard surface.
+**Gate status: PASS for UPG-06 and UPG-07.** UPG-04 is audited against merged UPG-03 code before it starts.
+
+| ID | Suite | Finding | Severity | Disposition |
+|---|---|---|---|---|
+| UB-01 | security-threat-desk | Closes UA-05. Operator URLs fetched server-side: SSRF into loopback, RFC 1918, link-local (cloud metadata 169.254.169.254), CGNAT, ULA, IPv4-mapped IPv6, and via redirects. | HIGH | `support/networkGuard.ts` + `support/safeFetch.ts`: http/https only, no URL credentials; offline `validate()` rejects private IP literals and localhost; fetch resolves the host and rejects any non-public address; redirects followed manually with the check on every hop; per-request timeout; 10 MiB body cap. Internal sources only via exact host:port entries in `SCANNER_PRIVATE_HOST_ALLOWLIST`; link-local and cloud metadata blocked even when listed (DEC-20261219-010, superseding -006). Residual: DNS rebinding between check and connect. |
+| UB-02 | security-threat-desk | Generic API auth headers would be stored literally in `scanner_configs.config` and returned by GET. | HIGH | `${env:NAME}` secret references resolved at request time; `redactConfig` masks literal credential-bearing headers (authorization, cookie, token, key, secret, password, signature, session). |
+| UB-03 | security-threat-desk | Full JSONPath libraries evaluate script and filter expressions; several JS implementations have had RCE advisories. Paths come from the admin API. | HIGH | Eval-free subset in `support/jsonPath.ts` (`$`, `.k`, `['k']`, `[n]`, `[*]`, `.*`); everything else rejected at schema validation; prototype chain not walked. |
+| UB-04 | security-threat-desk | Arbitrary feeds can carry DTD entity expansion payloads. | MED | Documents declaring `<!ENTITY` refused before parsing; fast-xml-parser 5.12 entity caps as second layer. |
+| UB-05 | security-threat-desk | Operator `titleFilter` regex can be catastrophic (ReDoS). | LOW | Max 200 chars, must compile; admin-only route behind API key and rate limiter. Residual risk accepted. |
+| UB-06 | backend-integration-desk | `discoveries.source` is VARCHAR(50), `source_id` VARCHAR(255); scanner ids may be 100 chars. | MED | `deriveSource()` caps labels at 50 with a digest suffix so long ids never collide on `UNIQUE(source, url)`; ids truncated to 255. |
+| UB-07 | backend-integration-desk | Failure semantics for configurable scanners undefined; a silent empty result hides a broken source. | MED | First request failure throws (run recorded as failure via UPG-05 `last_run_status`); later-page failure logs and returns partial results (UPG-06 acceptance). |
+| UB-08 | release-operations-desk | UPG-07 reuses UPG-06 support modules. | LOW | UPG-07 PR stacked on UPG-06; merge order 06 then 07. |
+
+Suites with no Sprint 2 backend findings: technical-discovery, issue-planning, implementation-handoff, review-quality, ci-failure, deployment, observability-readiness, incident-response, docs-traceability.
