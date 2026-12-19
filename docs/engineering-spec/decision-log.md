@@ -793,7 +793,9 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 
 
-
+
+
+
 
 ---
 
@@ -821,6 +823,45 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 ---
 
+## DEC-20261219-003
+
+- **RRDA component and decision statement**: Upgrades Sprint 2 (UPG-04, UPG-06, UPG-07). Sprint 2 pre-implementation audit gate declared PASS for UPG-06 and UPG-07 with findings UB-01 to UB-08, and Sprint 1 finding UA-05 (SSRF) closed by UB-01, as of `4b35704` plus UPG-01 `342024b`.
+- **Tier and tolerance basis**: Tier 1, Normal. Audit record and in-scope dispositions that satisfy existing acceptance criteria; reversible. No sprint tolerance band is declared (UA-08), so nothing here moves schedule or scope; the one security posture choice that would (opt-out for internal networks) is routed as Tier 2 in DEC-20261219-006.
+- **Framework basis**: PRINCE2 stage boundary (audit as the gate before implementation proceeds); ITIL 4 change enablement, normal change.
+- **Ground truth queried**: `main` 4b35704 cloned fresh; `npm ci`, `npm test` 11 files / 43 tests, `npm run build` 0; `src/database/schema.sql` (`source VARCHAR(50)`, `source_id VARCHAR(255)`, `UNIQUE(source, url)`); `src/core/RDACore.ts` `ON CONFLICT (source, url)`; `fast-xml-parser` 5.12.1 options (entity caps); branch `upg/upg-01-scanner-plugin-arch` 342024b (`ScannerPlugin`, `BaseScannerPlugin`, `ScannerFactory`, `kinds.ts`); `scanner-plugin-contract.md`; Sprint 1 audit UA-01..UA-08. As of 2026-12-19T07:50Z.
+- **Action**: Audit addendum appended to `audit-results.md`. UB-01..UB-07 implemented in UPG-06/07 with tests.
+- **Reversibility**: Reversible. Documentation and in-scope controls.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if Will decides DEC-20261219-006 differently, or at the Sprint 1-2 gate.
+
+---
+
+## DEC-20261219-004
+
+- **RRDA component and decision statement**: UPG-06 generic API scanner type. Ratify `GenericApiScanner` (kind `api`, type `api`, non-built-in) with a strict Zod config schema, an eval-free JSONPath subset, offset/page/cursor pagination, inter-request delay, first-page-throws/later-page-partial failure semantics, `${env:NAME}` header secrets with `redactConfig`, and the outbound guard from UB-01; registered in `kinds.ts`.
+- **Tier and tolerance basis**: Tier 1, Normal. New operator-facing capability, additive, reversible by reverting the PR; no route or schema change (the CRUD surface is UPG-03). The harder path was chosen twice on purpose: a hand-written JSONPath subset instead of a full JSONPath library (removes the script-evaluation attack surface on admin-supplied expressions), and a resolve-and-check fetch wrapper with manual redirects instead of plain `fetch` (plain `fetch` follows redirects into private ranges).
+- **Framework basis**: Scrum Guide (increment meets the item's Definition of Done: every acceptance bullet has a test); DevOps/SRE change management (blast radius limited to scanners an operator explicitly creates).
+- **Ground truth queried**: UPG-06 acceptance in `upgrades-roadmap.md`; contract C-1/C-2; Sprint 1 test `ScannerPlugins.test.ts` (updated: built-in count filtered by `builtIn`, plus a non-built-in kinds test). Local run on the branch: `npm test` 16 files / 135 tests pass, `npm run build` 0, `npm run lint` 0 errors, `npm audit --audit-level=high` 0. Live smoke (not the gate): GitHub REST search API, 2 pages, healthy in ~300 ms. As of 2026-12-19.
+- **Action**: Branch `upg/upg-06-generic-api-scanner` based on `upg/upg-01-scanner-plugin-arch`; draft PR; merges after PR 65.
+- **Reversibility**: Reversible. Revert the PR; no data or schema touched.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens on a JSONPath expression an operator needs that the subset rejects, or on DEC-20261219-006.
+
+---
+
+## DEC-20261219-006
+
+- **RRDA component and decision statement**: Should operator-defined scanners (UPG-06, UPG-07) be allowed to reach internal networks (loopback, RFC 1918, link-local, ULA) through a deployment-level opt-out such as `SCANNER_ALLOW_PRIVATE_NETWORKS=true`?
+- **Tier and tolerance basis**: Tier 2, Exception. Security-bearing: it widens SSRF exposure of the API and scheduler processes. Not ratified. Escalated to Will.
+- **Framework basis**: PMBOK 7 risk performance domain (risk response: avoid vs. accept); ITIL 4 change enablement (normal change needing authority).
+- **Ground truth queried**: UB-01; contract C-4 (all scanner routes behind admin API key and rate limiter); docker-compose topology (API, scheduler, Postgres on one network: Postgres is a reachable internal target). Gaps: no inventory of internal feeds or APIs operators actually want to scan.
+- **Options, ranked by quality**: (1) No opt-out now, revisit with a per-host allowlist (`SCANNER_PRIVATE_HOST_ALLOWLIST`, exact host:port entries) if a real internal source appears. Reversible; zero added exposure. Recommended. (2) Per-host allowlist now. Reversible; small exposure limited to named hosts; adds config surface nobody has asked for yet. (3) Global boolean opt-out. Reversible; any admin-key holder could point a scanner at Postgres, the cloud metadata endpoint or other internal services. Not recommended.
+- **Recommendation**: Option 1 (recommendation, not a ratification).
+- **Cost of no decision**: Default holds: internal sources cannot be scanned. UPG-06/07 and Gate 1 are unaffected (gate sources are public).
+- **Action**: Shipped strict (no opt-out). Routed under Decisions Needed.
+- **Reversibility**: Reversible.
+- **Owner and review trigger**: Will. Reopens when an operator needs an internal source.
+
+---
+
 ## DEC-20261219-007
 
 - **RRDA component and decision statement**: UPG-02 scanner configuration persistence. Add `scanner_configs` (roadmap DDL plus `built_in`, `last_run_at`, `last_run_status`, `last_run_error`, `last_health`, format and shape CHECK constraints, and an `updated_at` trigger that fires only on config columns), seed the four built-in scanners with their pre-UPG-02 hardcoded values, add `ScannerConfigStore`, give `ScannerRegistry` a DB-backed `sync()` and polling `watch()`, move the scheduler into `InnovationScheduler.ts` with every scanner, parameter and cron sourced from `scanner_configs`, and expose read-only `GET /api/v1/scanners` and `GET /api/v1/scanners/:id` behind the admin key and admin rate limiter.
@@ -842,3 +883,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: Branch `upg/upg-03-scanner-api`, PR against `main` after UPG-02 merges (see tracker row UPG-03). Contract amendment C-5 recorded in `scanner-plugin-contract.md` and sent to the Sprint 2 thread.
 - **Reversibility**: Reversible. Revert the PR; the widening migration's `down` narrows the columns and refuses (rather than truncates) if longer values exist.
 - **Owner and review trigger**: Owner PM Desk Sprint 1 thread. Reopens if Will rejects the widened `admin/scans` contract, or when UPG-34 (API auth) replaces the single shared admin key.
+
+---
+
+## DEC-20261219-010
+
+- **RRDA component and decision statement**: Supersedes DEC-20261219-006. Operator-defined scanners (UPG-06, UPG-07) may reach internal networks only for hosts listed as exact `host:port` entries in `SCANNER_PRIVATE_HOST_ALLOWLIST`; link-local ranges (169.254.0.0/16 incl. cloud metadata, fe80::/10, and their IPv4-mapped forms) remain blocked even for listed hosts.
+- **Tier and tolerance basis**: Tier 2 decision made by Will on 2026-12-19 (decision card, option "Per-host allowlist now"; the PM recommendation was the strict option). Recorded, not PM-ratified. The link-local carve-out is an implementation guardrail inside the chosen option, not a change to it: no internal source is served from link-local, and the metadata endpoint is the highest-impact SSRF target.
+- **Framework basis**: PMBOK 7 risk performance domain (risk response: mitigate, by limiting exposure to named hosts); ITIL 4 change enablement (normal change authorized by the decision owner).
+- **Ground truth queried**: decision card answer 2026-12-19T07:51Z; `support/networkGuard.ts` paths `assertUrlOffline`, `assertPublicUrl`, and `safeFetch` redirect loop.
+- **Action**: UPG-06 branch: `privateHostAllowlist()` parses entries (explicit port required, malformed entries logged and ignored, fail closed); match on lowercased host and effective port (80/443 defaults); offline and fetch-time checks honour it; each redirect hop is matched on its own, so a listed host cannot redirect into an unlisted internal one; a blanket boolean opt-out does not exist. `.env.example` documents the variable. Tests: 5 new cases in `networkGuard.test.ts`.
+- **Reversibility**: Reversible. Emptying the variable restores strict behaviour; reverting the code is self-contained.
+- **Owner and review trigger**: Will. Reopens if an operator needs wildcard or CIDR entries, or on any SSRF finding.
