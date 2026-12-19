@@ -34,7 +34,7 @@ function stored(overrides: Partial<StoredScannerConfig> = {}): StoredScannerConf
 
 describe('GET /api/v1/scanners (UPG-02 read API)', () => {
   const ORIGINAL_ENV = { ...process.env };
-  const store = { list: vi.fn(), get: vi.fn() };
+  const store = { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), recordHealth: vi.fn() };
 
   async function app() {
     const { createApp } = await import('../server/app.js');
@@ -44,8 +44,7 @@ describe('GET /api/v1/scanners (UPG-02 read API)', () => {
   beforeEach(() => {
     vi.resetModules();
     process.env = { ...ORIGINAL_ENV, DATABASE_URL: 'postgres://test:test@localhost:5432/test', API_KEY: KEY };
-    store.list.mockReset();
-    store.get.mockReset();
+    for (const fn of Object.values(store)) fn.mockReset();
   });
 
   afterEach(() => {

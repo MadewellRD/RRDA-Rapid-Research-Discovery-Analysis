@@ -77,4 +77,76 @@ export class ScannerConfigStore {
     const result = await this.pool.query<ScannerConfigRow>(`SELECT ${COLUMNS} FROM scanner_configs WHERE scanner_id = $1`, [scannerId]);
     return result.rows[0] ? rowToStoredConfig(result.rows[0]) : null;
   }
+
+  /**
+   * UPG-03: inserts an operator-defined scanner (built_in is always false).
+   * Throws DuplicateScannerError when the id already exists.
+   */
+  async create(record: Omit<ScannerConfigRecord, 'builtIn'>): Promise<StoredScannerConfig> {
+    try {
+      const result = await this.pool.query<ScannerConfigRow>(
+        `INSERT INTO scanner_configs (scanner_id, scanner_type, display_name, enabled, schedule, config, built_in)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, false)
+         RETURNING ${COLUMNS}`,
+        [record.scannerId, record.kind, record.displayName, record.enabled, record.schedule, JSON.stringify(record.config)]
+      );
+      return rowToStoredConfig(result.rows[0]);
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw new DuplicateScannerError(record.scannerId);
+      throw error;
+    }
+  }
+
+  /** UPG-03: replaces the mutable config fields. Returns null when the id does not exist. */
+  async update(
+    scannerId: string,
+    fields: Pick<ScannerConfigRecord, 'displayName' | 'enabled' | 'schedule' | 'config'>
+  ): Promise<StoredScannerConfig | null> {
+    const result = await this.pool.query<ScannerConfigRow>(
+      `UPDATE scanner_configs
+       SET display_name = $2, enabled = $3, schedule = $4, config = $5::jsonb
+       WHERE scanner_id = $1
+       RETURNING ${COLUMNS}`,
+      [scannerId, fields.displayName, fields.enabled, fields.schedule, JSON.stringify(fields.config)]
+    );
+    return result.rows[0] ? rowToStoredConfig(result.rows[0]) : null;
+  }
+
+  /**
+   * UPG-03: deletes an operator-defined scanner. Built-in rows are never
+   * deleted (the WHERE clause enforces it even if a caller skips the check).
+   */
+  async delete(scannerId: string): Promise<'deleted' | 'not_found' | 'built_in'> {
+    const result = await this.pool.query<{ built_in: boolean }>(
+      `WITH target AS (SELECT built_in FROM scanner_configs WHERE scanner_id = $1),
+            removed AS (DELETE FROM scanner_configs WHERE scanner_id = $1 AND built_in = false RETURNING 1)
+       SELECT target.built_in, (SELECT COUNT(*) FROM removed)::int AS removed FROM target`,
+      [scannerId]
+    );
+    const row = result.rows[0] as { built_in: boolean; removed: number } | undefined;
+    if (!row) return 'not_found';
+    return row.removed > 0 ? 'deleted' : 'built_in';
+  }
+
+  /** Records the outcome of a scheduled or manual run. Does not bump updated_at (see migration trigger). */
+  async recordRun(scannerId: string, outcome: { status: 'success' | 'failure'; error: string | null; health: HealthStatus }): Promise<void> {
+    await this.pool.query(
+      `UPDATE scanner_configs
+       SET last_run_at = NOW(), last_run_status = $2, last_run_error = $3, last_health = $4::jsonb
+       WHERE scanner_id = $1`,
+      [scannerId, outcome.status, outcome.error, JSON.stringify(outcome.health)]
+    );
+  }
+
+  /** Records a health check result (e.g. from a dry-run test). */
+  async recordHealth(scannerId: string, health: HealthStatus): Promise<void> {
+    await this.pool.query(`UPDATE scanner_configs SET last_health = $2::jsonb WHERE scanner_id = $1`, [scannerId, JSON.stringify(health)]);
+  }
+}
+
+export class DuplicateScannerError extends Error {
+  constructor(readonly scannerId: string) {
+    super(`Scanner "${scannerId}" already exists`);
+    this.name = 'DuplicateScannerError';
+  }
 }
