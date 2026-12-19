@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import logger from '../logger.js';
 import fs from 'fs';
 import path from 'path';
-import { InnovationScheduler, SchedulerDeps, TIMEZONE } from '../scheduler/InnovationScheduler.js';
+import { InnovationScheduler, SchedulerDeps, TIMEZONE, MAX_CONFIG_POLL_MS } from '../scheduler/InnovationScheduler.js';
 import { ScannerRegistry, ScannerConfigSource } from '../scanners/ScannerRegistry.js';
 import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { hackerNewsDefaultRecord } from '../scanners/HackerNewsScanner.js';
@@ -49,9 +50,17 @@ function harness(records: ScannerConfigRecord[], existing: Array<{ source: strin
     }),
     closePool: vi.fn(async () => undefined),
     assessDelayMs: 0,
+    runRecorder: { recordRun: vi.fn(async () => undefined) },
+    configPollMs: 30_000,
+    shutdownGraceMs: 1_000,
   };
-  return { scheduler: new InnovationScheduler(deps), tasks, registry, core, query, deps };
+  return { scheduler: new InnovationScheduler(deps), tasks, registry, core, query, deps, source: (registry as unknown as { source: MemorySource }).source };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('InnovationScheduler config sourced from the database (UPG-02)', () => {
   it('schedules exactly the enabled scanners from scanner_configs with their DB cron expressions', async () => {
@@ -127,5 +136,200 @@ describe('InnovationScheduler config sourced from the database (UPG-02)', () => 
     for (const task of tasks) expect(task.stop).toHaveBeenCalled();
     expect(scheduler.scheduledScannerIds()).toEqual([]);
     expect(deps.closePool).toHaveBeenCalled();
+  });
+});
+
+function liveTasks(tasks: FakeTask[]) {
+  return tasks.filter((t) => t.stop.mock.calls.length === 0);
+}
+
+describe('InnovationScheduler dynamic scheduling and hot reload (UPG-05)', () => {
+  async function started(records: ScannerConfigRecord[]) {
+    vi.useFakeTimers();
+    const h = harness(records);
+    await h.scheduler.start({ runInitial: false });
+    return h;
+  }
+
+  it('creates a cron task for a scanner added via config, within one poll interval and without a restart', async () => {
+    const h = await started([hackerNewsDefaultRecord]);
+    h.source.records = [hackerNewsDefaultRecord, { ...arxivDefaultRecord, schedule: '15 2 * * *' }];
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.scheduler.scheduledScannerIds()).toEqual(['arxiv', 'hackernews']);
+    expect(liveTasks(h.tasks).map((t) => t.expression)).toContain('15 2 * * *');
+    await h.scheduler.shutdown();
+  });
+
+  it('applies a changed cron schedule: old task destroyed, new task created with the new expression', async () => {
+    const h = await started([hackerNewsDefaultRecord]);
+    const original = h.tasks.find((t) => t.expression === '0 * * * *')!;
+    h.source.records = [{ ...hackerNewsDefaultRecord, schedule: '*/10 * * * *' }];
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(original.stop).toHaveBeenCalled();
+    expect(liveTasks(h.tasks).map((t) => t.expression)).toContain('*/10 * * * *');
+    expect(h.scheduler.scheduledScannerIds()).toEqual(['hackernews']);
+    await h.scheduler.shutdown();
+  });
+
+  it('respects enabled: disabling destroys the task, re-enabling recreates it', async () => {
+    const h = await started([hackerNewsDefaultRecord]);
+    h.source.records = [{ ...hackerNewsDefaultRecord, enabled: false }];
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.scheduler.scheduledScannerIds()).toEqual([]);
+    h.source.records = [hackerNewsDefaultRecord];
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.scheduler.scheduledScannerIds()).toEqual(['hackernews']);
+    await h.scheduler.shutdown();
+  });
+
+  it('a disabled scanner added via config gets no cron task', async () => {
+    const h = await started([]);
+    h.source.records = [{ ...redditDefaultRecord, enabled: false }];
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.registry.has('reddit')).toBe(true);
+    expect(h.scheduler.scheduledScannerIds()).toEqual([]);
+    await h.scheduler.shutdown();
+  });
+
+  it('destroys the task of a removed scanner and of a scanner whose config became invalid', async () => {
+    const h = await started([hackerNewsDefaultRecord, arxivDefaultRecord]);
+    h.source.records = [{ ...arxivDefaultRecord, config: { maxResults: 999 } }];
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.scheduler.scheduledScannerIds()).toEqual([]);
+    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['*/20 * * * *', '0 8 * * *', '0 9 * * 1']);
+    await h.scheduler.shutdown();
+  });
+
+  it('defaults the poll to 30 s and refuses intervals that break the 60 s hot-reload bound', () => {
+    expect(() => harness([]).scheduler).not.toThrow();
+    const base = harness([]).deps;
+    expect(() => new InnovationScheduler({ ...base, configPollMs: MAX_CONFIG_POLL_MS + 1 })).toThrow(/between 1000 and 60000/);
+    expect(() => new InnovationScheduler({ ...base, configPollMs: 500 })).toThrow(/between 1000 and 60000/);
+  });
+
+  it('mutex keyed by scanner id: overlapping runs of one id are skipped, other ids run concurrently', async () => {
+    const h = harness([hackerNewsDefaultRecord, redditDefaultRecord]);
+    await h.registry.sync();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const hnScan = vi.spyOn(h.registry.get('hackernews')!, 'scan').mockImplementation(async () => {
+      await gate;
+      return [];
+    });
+    const redditScan = vi.spyOn(h.registry.get('reddit')!, 'scan').mockResolvedValue([]);
+
+    const first = h.scheduler.runScanner('hackernews');
+    await h.scheduler.runScanner('hackernews');
+    await h.scheduler.runScanner('reddit');
+    expect(hnScan).toHaveBeenCalledTimes(1);
+    expect(redditScan).toHaveBeenCalledTimes(1);
+
+    release();
+    await first;
+    await h.scheduler.runScanner('hackernews');
+    expect(hnScan).toHaveBeenCalledTimes(2);
+  });
+
+  it('a run in flight during a config update finishes; the replaced instance does not double-run', async () => {
+    vi.useFakeTimers();
+    const h = harness([hackerNewsDefaultRecord]);
+    await h.scheduler.start({ runInitial: false });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.spyOn(h.registry.get('hackernews')!, 'scan').mockImplementation(async () => {
+      await gate;
+      return [];
+    });
+    const inFlight = h.scheduler.runScanner('hackernews');
+
+    h.source.records = [{ ...hackerNewsDefaultRecord, schedule: '*/5 * * * *' }];
+    await vi.advanceTimersByTimeAsync(30_000);
+    const replacement = h.registry.get('hackernews')!;
+    const replacementScan = vi.spyOn(replacement, 'scan').mockResolvedValue([]);
+    liveTasks(h.tasks).find((t) => t.expression === '*/5 * * * *')!.fn();
+    expect(replacementScan).not.toHaveBeenCalled();
+
+    release();
+    await inFlight;
+    await h.scheduler.shutdown();
+  });
+
+  it('records each run outcome and derived health on the scanner row', async () => {
+    const h = harness([hackerNewsDefaultRecord]);
+    await h.registry.sync();
+    const scan = vi.spyOn(h.registry.get('hackernews')!, 'scan').mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('HTTP 503'));
+    await h.scheduler.runScanner('hackernews');
+    await h.scheduler.runScanner('hackernews');
+    expect(scan).toHaveBeenCalledTimes(2);
+    const calls = (h.deps.runRecorder!.recordRun as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls[0]).toEqual(['hackernews', expect.objectContaining({ status: 'success', error: null, health: expect.objectContaining({ healthy: true }) })]);
+    expect(calls[1]).toEqual(['hackernews', expect.objectContaining({ status: 'failure', error: 'HTTP 503', health: expect.objectContaining({ healthy: false, message: 'HTTP 503' }) })]);
+  });
+
+  it('a failure to record the run outcome does not break the scheduler', async () => {
+    const h = harness([hackerNewsDefaultRecord]);
+    await h.registry.sync();
+    vi.spyOn(h.registry.get('hackernews')!, 'scan').mockResolvedValue([]);
+    (h.deps.runRecorder!.recordRun as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('db down'));
+    await expect(h.scheduler.runScanner('hackernews')).resolves.toBeUndefined();
+  });
+
+  it('logs identify each scanner by its registered id', async () => {
+    const info = vi.spyOn(logger, 'info');
+    const h = harness([{ ...hackerNewsDefaultRecord, scannerId: 'hn-ai-watch' }]);
+    await h.scheduler.start({ runInitial: false });
+    vi.spyOn(h.registry.get('hn-ai-watch')!, 'scan').mockResolvedValue([]);
+    await h.scheduler.runScanner('hn-ai-watch');
+    const lines = info.mock.calls.map((c) => String(c[0]));
+    expect(lines).toContain('[SCHEDULER] [hn-ai-watch] scheduled "0 * * * *" (America/Los_Angeles)');
+    expect(lines).toContain('[SCAN] [hn-ai-watch] starting');
+    expect(lines.some((l) => l.startsWith('[SCAN] [hn-ai-watch] finished in'))).toBe(true);
+    await h.scheduler.shutdown();
+  });
+
+  it('graceful shutdown stops watching, destroys every dynamic task and waits for in-flight scans', async () => {
+    const h = harness([hackerNewsDefaultRecord, redditDefaultRecord]);
+    await h.scheduler.start({ runInitial: false });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let finished = false;
+    vi.spyOn(h.registry.get('reddit')!, 'scan').mockImplementation(async () => {
+      await gate;
+      finished = true;
+      return [];
+    });
+    void h.scheduler.runScanner('reddit');
+
+    const done = h.scheduler.shutdown();
+    expect(h.registry.watching).toBe(false);
+    expect(h.scheduler.scheduledScannerIds()).toEqual([]);
+    expect(h.deps.closePool).not.toHaveBeenCalled();
+    release();
+    await done;
+    expect(finished).toBe(true);
+    expect(h.deps.closePool).toHaveBeenCalled();
+    expect(h.registry.listenerCount('added')).toBe(0);
+  });
+
+  it('shutdown gives up waiting after the grace period', async () => {
+    const h = harness([redditDefaultRecord]);
+    await h.scheduler.start({ runInitial: false });
+    vi.spyOn(h.registry.get('reddit')!, 'scan').mockImplementation(() => new Promise(() => undefined));
+    void h.scheduler.runScanner('reddit');
+    const warn = vi.spyOn(logger, 'warn');
+    await h.scheduler.shutdown();
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('grace expired'))).toBe(true);
+    expect(h.deps.closePool).toHaveBeenCalled();
+  });
+
+  it('config changes after shutdown create no tasks', async () => {
+    vi.useFakeTimers();
+    const h = harness([hackerNewsDefaultRecord]);
+    await h.scheduler.start({ runInitial: false });
+    await h.scheduler.shutdown();
+    h.source.records = [hackerNewsDefaultRecord, arxivDefaultRecord];
+    await h.registry.sync();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.scheduler.scheduledScannerIds()).toEqual([]);
   });
 });

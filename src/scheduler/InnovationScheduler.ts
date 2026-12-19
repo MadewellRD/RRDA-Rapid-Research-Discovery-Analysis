@@ -6,9 +6,9 @@ import { InnovationAgent } from '../agents/InnovationAgent.js';
 import { AlertOrchestrator } from '../notifiers/AlertOrchestrator.js';
 import { getPool, closePool } from '../database/pool.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
-import { ScannerRegistry } from '../scanners/ScannerRegistry.js';
+import { DEFAULT_SCANNER_CONFIG_POLL_MS, ScannerRegistry } from '../scanners/ScannerRegistry.js';
 import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
-import { ScannerPlugin } from '../scanners/ScannerPlugin.js';
+import { ScannerConfigRecord, ScannerPlugin } from '../scanners/ScannerPlugin.js';
 
 /**
  * Innovation Scheduler
@@ -23,6 +23,11 @@ import { ScannerPlugin } from '../scanners/ScannerPlugin.js';
  * UPG-02: no scanner, parameter or cron schedule is hardcoded here. The
  * scanner set, each scanner's config and its cron schedule all come from the
  * scanner_configs table through ScannerRegistry.
+ *
+ * UPG-05: scanner cron tasks are dynamic. The registry polls scanner_configs
+ * (SCANNER_CONFIG_POLL_MS, default 30 s, at most 60 s) and the scheduler
+ * creates, replaces or destroys each scanner's cron task as rows are added,
+ * updated, disabled or removed, without a process restart.
  */
 
 export const TIMEZONE = 'America/Los_Angeles';
@@ -74,12 +79,28 @@ export interface SchedulerDeps {
   closePool: () => Promise<void>;
   /** Delay between LLM assessments (rate limiting). */
   assessDelayMs: number;
+  /** Persists each run's outcome and derived health (scanner_configs.last_run_*). */
+  runRecorder: Pick<ScannerConfigStore, 'recordRun'>;
+  /** Config poll interval; hot-reload latency is bounded by this. */
+  configPollMs: number;
+  /** How long shutdown() waits for in-flight scans before closing the pool. */
+  shutdownGraceMs: number;
+}
+
+/** Upper bound that keeps the UPG-05 "changes apply within 60 seconds" guarantee. */
+export const MAX_CONFIG_POLL_MS = 60_000;
+
+function envInt(name: string, fallback: number): number {
+  const parsed = Number.parseInt(process.env[name] ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 /** Fills in production dependencies for anything not injected (only those are constructed). */
 function resolveDeps(deps: Partial<SchedulerDeps>): SchedulerDeps {
+  // ScannerConfigStore resolves the pool per query, so constructing it is free.
+  const store = new ScannerConfigStore();
   return {
-    registry: deps.registry ?? new ScannerRegistry(new ScannerConfigStore()),
+    registry: deps.registry ?? new ScannerRegistry(store),
     core: deps.core ?? new RDACore(),
     innovation: deps.innovation ?? new InnovationAgent(),
     alerts: deps.alerts ?? new AlertOrchestrator(),
@@ -87,6 +108,9 @@ function resolveDeps(deps: Partial<SchedulerDeps>): SchedulerDeps {
     schedule: deps.schedule ?? ((expression, fn, options) => cron.schedule(expression, fn, options)),
     closePool: deps.closePool ?? closePool,
     assessDelayMs: deps.assessDelayMs ?? 1500,
+    runRecorder: deps.runRecorder ?? store,
+    configPollMs: deps.configPollMs ?? envInt('SCANNER_CONFIG_POLL_MS', DEFAULT_SCANNER_CONFIG_POLL_MS),
+    shutdownGraceMs: deps.shutdownGraceMs ?? envInt('SCHEDULER_SHUTDOWN_GRACE_MS', 30_000),
   };
 }
 
@@ -97,8 +121,10 @@ export class InnovationScheduler {
   private readonly scannerTasks = new Map<string, ScheduledTask>();
   /** Cron tasks for the innovation cycle and alerts. */
   private readonly systemTasks: ScheduledTask[] = [];
-  /** Per-scanner-id overlap guard. */
-  private readonly running = new Set<string>();
+  /** Per-scanner-id overlap guard: in-flight runs keyed by scanner id. */
+  private readonly running = new Map<string, Promise<void>>();
+  private readonly listeners: Array<[string, (...args: never[]) => void]> = [];
+  private stopped = false;
 
   readonly stats = {
     totalDiscoveries: 0,
@@ -109,6 +135,9 @@ export class InnovationScheduler {
 
   constructor(deps: Partial<SchedulerDeps> = {}) {
     this.deps = resolveDeps(deps);
+    if (this.deps.configPollMs < 1000 || this.deps.configPollMs > MAX_CONFIG_POLL_MS) {
+      throw new Error(`SCANNER_CONFIG_POLL_MS must be between 1000 and ${MAX_CONFIG_POLL_MS}, got ${this.deps.configPollMs}`);
+    }
   }
 
   get registry(): ScannerRegistry {
@@ -160,6 +189,14 @@ export class InnovationScheduler {
       this.scheduleScanner(scanner);
     }
 
+    // UPG-05: from here on the scanner set is dynamic.
+    this.listen('added', (scanner: ScannerPlugin) => this.applyScanner(scanner, 'added'));
+    this.listen('updated', (scanner: ScannerPlugin) => this.applyScanner(scanner, 'updated'));
+    this.listen('removed', (id: string) => this.unscheduleScanner(id, 'removed'));
+    this.listen('invalid', (record: ScannerConfigRecord) => this.unscheduleScanner(record.scannerId, 'invalid config'));
+    this.registry.watch(this.deps.configPollMs);
+    logger.info(`[SCHEDULER] watching scanner_configs every ${this.deps.configPollMs} ms`);
+
     const schedule = this.deps.schedule;
     this.systemTasks.push(schedule('*/20 * * * *', () => void this.runInnovationCycle(), { timezone: TIMEZONE }));
     this.systemTasks.push(
@@ -178,10 +215,39 @@ export class InnovationScheduler {
     logger.info(`RRDA scheduler is live: ${this.scannerTasks.size} scanner schedules, innovation agent every 20 min`);
   }
 
+  private listen(event: string, handler: (...args: never[]) => void): void {
+    this.registry.on(event, handler as (...args: unknown[]) => void);
+    this.listeners.push([event, handler]);
+  }
+
   private scheduleScanner(scanner: ScannerPlugin): void {
     const task = this.deps.schedule(scanner.schedule, () => void this.runScanner(scanner.id), { timezone: TIMEZONE });
     this.scannerTasks.set(scanner.id, task);
     logger.info(`[SCHEDULER] [${scanner.id}] scheduled "${scanner.schedule}" (${TIMEZONE})`);
+  }
+
+  /**
+   * Applies a new or changed scanner: any existing cron task for the id is
+   * destroyed, and a new one is created only if the scanner is enabled. A run
+   * already in flight finishes on the instance it started with; the overlap
+   * guard (keyed by id) keeps the next tick from starting a second run.
+   */
+  private applyScanner(scanner: ScannerPlugin, reason: 'added' | 'updated'): void {
+    if (this.stopped) return;
+    this.unscheduleScanner(scanner.id, reason, false);
+    if (scanner.enabled) {
+      this.scheduleScanner(scanner);
+    } else {
+      logger.info(`[SCHEDULER] [${scanner.id}] ${reason} but disabled: no cron task`);
+    }
+  }
+
+  private unscheduleScanner(id: string, reason: string, log = true): void {
+    const task = this.scannerTasks.get(id);
+    if (!task) return;
+    task.stop();
+    this.scannerTasks.delete(id);
+    if (log) logger.info(`[SCHEDULER] [${id}] cron destroyed (${reason})`);
   }
 
   // ─── Innovation Cycle ─────────────────────────────────────────
@@ -218,17 +284,42 @@ export class InnovationScheduler {
       logger.info(`[SCAN] [${id}] still running, skipping overlap`);
       return;
     }
-    this.running.add(id);
+    const run = this.executeScan(scanner).finally(() => {
+      this.running.delete(id);
+    });
+    this.running.set(id, run);
+    return run;
+  }
+
+  private async executeScan(scanner: ScannerPlugin): Promise<void> {
+    const id = scanner.id;
+    const started = Date.now();
     logger.info(`[SCAN] [${id}] starting`);
+    let error: string | null = null;
     try {
       const discoveries = await scanner.scan();
       logger.info(`[SCAN] [${id}] ${discoveries.length} raw discoveries`);
       await this.processDiscoveries(id, discoveries);
     } catch (err) {
-      logger.error(`[SCAN] [${id}] failed: ${err instanceof Error ? err.message : String(err)}`);
+      error = err instanceof Error ? err.message : String(err);
+      logger.error(`[SCAN] [${id}] failed: ${error}`);
       this.stats.errors++;
-    } finally {
-      this.running.delete(id);
+    }
+    const durationMs = Date.now() - started;
+    logger.info(`[SCAN] [${id}] finished in ${durationMs} ms (${error ? 'failure' : 'success'})`);
+    try {
+      await this.deps.runRecorder.recordRun(id, {
+        status: error ? 'failure' : 'success',
+        error,
+        health: {
+          healthy: error === null,
+          checkedAt: new Date().toISOString(),
+          latencyMs: durationMs,
+          ...(error ? { message: error } : {}),
+        },
+      });
+    } catch (err) {
+      logger.error(`[SCAN] [${id}] could not record run outcome: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -269,19 +360,38 @@ export class InnovationScheduler {
 
   // ─── Lifecycle ────────────────────────────────────────────────
 
+  /**
+   * Graceful shutdown: stop watching config, destroy every cron task, wait
+   * up to shutdownGraceMs for in-flight scans, then close the pool.
+   */
   async shutdown(): Promise<void> {
+    this.stopped = true;
     logger.info('Shutting down RRDA scheduler...');
     logger.info(
       `Stats: ${this.stats.totalDiscoveries} discoveries, ${this.stats.innovationCycles} cycles, ` +
         `${this.stats.projectsProposed} proposals, ${this.stats.errors} errors`
     );
-    for (const [id, task] of this.scannerTasks) {
-      task.stop();
-      logger.info(`[SCHEDULER] [${id}] cron stopped`);
-    }
-    this.scannerTasks.clear();
+    this.registry.stopWatching();
+    for (const [event, handler] of this.listeners) this.registry.off(event, handler as (...args: unknown[]) => void);
+    this.listeners.length = 0;
+    for (const id of [...this.scannerTasks.keys()]) this.unscheduleScanner(id, 'shutdown');
     for (const task of this.systemTasks) task.stop();
     this.systemTasks.length = 0;
+
+    if (this.running.size > 0) {
+      const ids = [...this.running.keys()];
+      logger.info(`[SCHEDULER] waiting up to ${this.deps.shutdownGraceMs} ms for in-flight scans: ${ids.join(', ')}`);
+      let timer: NodeJS.Timeout | undefined;
+      const settled = await Promise.race([
+        Promise.allSettled([...this.running.values()]).then(() => true),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), this.deps.shutdownGraceMs);
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+      if (!settled) logger.warn(`[SCHEDULER] shutdown grace expired with scans still running: ${[...this.running.keys()].join(', ')}`);
+    }
+
     await this.deps.closePool();
     logger.info('Shutdown complete');
   }
