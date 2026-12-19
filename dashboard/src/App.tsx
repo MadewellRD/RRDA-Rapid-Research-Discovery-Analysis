@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { API_BASE } from './apiBase';
+import { ScannersPanel } from './scanners/ScannersPanel';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -82,8 +84,6 @@ type ConfigRow = {
 };
 
 // ─── API helpers ──────────────────────────────────────────────────────────────
-
-const API_BASE = import.meta.env.VITE_RRDA_API_URL || 'http://localhost:4000';
 
 async function fetchJson<T>(path: string, apiKey?: string): Promise<T> {
   const headers: Record<string, string> = {};
@@ -747,6 +747,7 @@ export function ConfigurationView({
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
   const [error, setError] = useState('');
+  const [tab, setTab] = useState<'settings' | 'scanners'>('settings');
 
   const load = useCallback(async () => {
     if (!apiKey) return;
@@ -880,6 +881,30 @@ export function ConfigurationView({
           </button>
         </div>
 
+        <div className="tabs" role="tablist" aria-label="Configuration sections">
+          <button
+            role="tab"
+            aria-selected={tab === 'settings'}
+            className={`tab ${tab === 'settings' ? 'active' : ''}`}
+            onClick={() => setTab('settings')}
+          >
+            <i className="ti ti-settings" aria-hidden="true" /> Settings
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'scanners'}
+            className={`tab ${tab === 'scanners' ? 'active' : ''}`}
+            onClick={() => setTab('scanners')}
+          >
+            <i className="ti ti-antenna" aria-hidden="true" /> Scanners
+          </button>
+        </div>
+
+        {tab === 'scanners' && <ScannersPanel apiKey={apiKey} />}
+
+        {tab === 'settings' && (
+        <>
+
         {CONFIG_GROUPS.map(({ label, icon, keys }) => {
           const visible = keys.filter((k) => rowMap[k]);
           if (visible.length === 0) return null;
@@ -907,6 +932,8 @@ export function ConfigurationView({
           </button>
           {!isDirty && !saving && <span className="dim">No unsaved changes</span>}
         </div>
+        </>
+        )}
       </div>
     </>
   );
