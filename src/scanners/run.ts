@@ -1,101 +1,76 @@
 import logger from '../logger.js';
 /**
- * CLI runner for individual scanners.
+ * CLI runner for configured scanners.
  *
- * Fix for #11: The old package.json scripts pointed at class files that
- * don't have a main() entrypoint and therefore do nothing when executed.
+ * UPG-03 (audit UA-03): scanners are built from their scanner_configs rows,
+ * so a CLI run uses exactly the configuration the scheduler uses.
  *
  * Usage:
- *   npx tsx src/scanners/run.ts github
- *   npx tsx src/scanners/run.ts hn
- *   npx tsx src/scanners/run.ts reddit
- *   npx tsx src/scanners/run.ts arxiv
- *   npx tsx src/scanners/run.ts all
+ *   npx tsx src/scanners/run.ts <scannerId>   e.g. github, hackernews, reddit, arxiv, or any operator-defined id
+ *   npx tsx src/scanners/run.ts hn            alias for hackernews
+ *   npx tsx src/scanners/run.ts all           every enabled scanner
  */
 
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { GitHubScanner } from './GitHubScanner.js';
-import { HackerNewsScanner } from './HackerNewsScanner.js';
-import { RedditScanner } from './RedditScanner.js';
-import { ArxivScanner } from './ArxivScanner.js';
 import { RDACore } from '../core/RDACore.js';
 import { closePool } from '../database/pool.js';
+import { Discovery } from '../types/index.js';
+import { createScanner } from './ScannerFactory.js';
+import { ScannerConfigStore } from './ScannerConfigStore.js';
 
-const scanner = process.argv[2]?.toLowerCase();
+const ALIASES: Record<string, string> = { hn: 'hackernews' };
 
-if (!scanner || !['github', 'hn', 'reddit', 'arxiv', 'all'].includes(scanner)) {
-  logger.error('Usage: npx tsx src/scanners/run.ts <github|hn|reddit|arxiv|all>');
+const arg = process.argv[2]?.toLowerCase();
+
+if (!arg) {
+  logger.error('Usage: npx tsx src/scanners/run.ts <scannerId|all>');
   process.exit(1);
 }
 
 async function run() {
+  const store = new ScannerConfigStore();
+  const configs = await store.list();
+  const wanted = arg === 'all' ? configs.filter((c) => c.enabled) : configs.filter((c) => c.scannerId === (ALIASES[arg] ?? arg));
+
+  if (wanted.length === 0) {
+    logger.error(`No configured scanner matches "${arg}". Configured: ${configs.map((c) => c.scannerId).join(', ') || '(none)'}`);
+    await closePool();
+    process.exit(1);
+  }
+
   const core = new RDACore();
-  const discoveries: any[] = [];
+  const discoveries: Discovery[] = [];
 
-  logger.info(`\n🔍 Running ${scanner} scanner...\n`);
-
-  if (scanner === 'github' || scanner === 'all') {
-    const gh = new GitHubScanner();
-    const results = await gh.scanTrending({
-      languages: ['typescript', 'javascript', 'python'],
-      since: 'daily',
-    });
-    logger.info(`✅ GitHub: ${results.length} repos`);
+  for (const config of wanted) {
+    logger.info(`Running scanner [${config.scannerId}] (${config.kind})...`);
+    const results = await createScanner(config).scan();
+    logger.info(`[${config.scannerId}] ${results.length} discoveries`);
     discoveries.push(...results);
   }
 
-  if (scanner === 'hn' || scanner === 'all') {
-    const hn = new HackerNewsScanner();
-    const frontPage = await hn.scanFrontPage({ minScore: 50 });
-    const showHN = await hn.scanShowHN(30);
-    const results = [...frontPage, ...showHN];
-    logger.info(`✅ HN: ${results.length} stories`);
-    discoveries.push(...results);
-  }
-
-  if (scanner === 'reddit' || scanner === 'all') {
-    const reddit = new RedditScanner();
-    const results = await reddit.scanSubreddits({
-      subreddits: ['programming', 'machinelearning'],
-      minScore: 100,
-    });
-    logger.info(`✅ Reddit: ${results.length} posts`);
-    discoveries.push(...results);
-  }
-
-  if (scanner === 'arxiv' || scanner === 'all') {
-    const arxiv = new ArxivScanner();
-    const results = await arxiv.scanCategories({
-      categories: ['cs.AI', 'cs.LG', 'cs.SE'],
-      maxResults: 20,
-    });
-    logger.info(`✅ ArXiv: ${results.length} papers`);
-    discoveries.push(...results);
-  }
-
-  // Assess and store
-  logger.info(`\n📊 Assessing ${discoveries.length} discoveries...\n`);
+  logger.info(`Assessing ${discoveries.length} discoveries...`);
 
   let stored = 0;
   for (const discovery of discoveries) {
     try {
       const assessment = await core.assessIntelligence(discovery);
       const id = await core.storeDiscovery(discovery, assessment);
-      logger.info(`   💾 #${id} [${assessment.level}] ${discovery.title}`);
+      logger.info(`   stored #${id} [${assessment.level}] ${discovery.title}`);
       stored++;
-    } catch (err: any) {
-      logger.error(`   ⚠️  Failed: ${err.message}`);
+    } catch (err) {
+      logger.error(`   failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
-  logger.info(`\n✅ Done — ${stored}/${discoveries.length} stored\n`);
+  logger.info(`Done: ${stored}/${discoveries.length} stored`);
 
   await closePool();
 }
 
-run().catch((err) => {
-  logger.error('Fatal:', err);
+run().catch(async (err) => {
+  logger.error(`Fatal: ${err instanceof Error ? err.message : String(err)}`);
+  await closePool();
   process.exit(1);
 });
