@@ -1,5 +1,13 @@
-import { describe, it, expect } from 'vitest';
-import { assertPublicUrl, assertUrlShape, isPrivateAddress, UnsafeUrlError } from '../scanners/support/networkGuard.js';
+import { describe, it, expect, afterEach } from 'vitest';
+import {
+  assertPublicUrl,
+  assertUrlOffline,
+  assertUrlShape,
+  isLinkLocalAddress,
+  isPrivateAddress,
+  privateHostAllowlist,
+  UnsafeUrlError,
+} from '../scanners/support/networkGuard.js';
 import { safeFetch, ResponseTooLargeError } from '../scanners/support/safeFetch.js';
 
 const publicResolver = async () => ['93.184.216.34'];
@@ -30,14 +38,62 @@ describe('networkGuard (UPG-06/07 SSRF guard)', () => {
     await expect(assertPublicUrl('http://[::1]/')).rejects.toThrow(UnsafeUrlError);
   });
 
-  it('accepts public hosts and has no environment opt-out', async () => {
+  it('accepts public hosts; a blanket opt-out flag does nothing', async () => {
     await expect(assertPublicUrl('https://api.example.com/x', publicResolver)).resolves.toBeInstanceOf(URL);
     process.env.SCANNER_ALLOW_PRIVATE_NETWORKS = 'true';
     try {
-      await expect(assertPublicUrl('http://10.0.0.5/feed')).rejects.toThrow(UnsafeUrlError);
+      await expect(assertPublicUrl('http://10.0.0.5/feed')).rejects.toThrow('SCANNER_PRIVATE_HOST_ALLOWLIST');
     } finally {
       delete process.env.SCANNER_ALLOW_PRIVATE_NETWORKS;
     }
+  });
+});
+
+describe('SCANNER_PRIVATE_HOST_ALLOWLIST (DEC-20261219-010)', () => {
+  const internal = async () => ['10.0.4.12'];
+  afterEach(() => {
+    delete process.env.SCANNER_PRIVATE_HOST_ALLOWLIST;
+  });
+
+  it('parses exact host:port entries and ignores malformed ones', () => {
+    expect([...privateHostAllowlist('wiki.corp.local:443, 10.0.4.12:8080,[fd00::5]:80')]).toEqual([
+      'wiki.corp.local:443',
+      '10.0.4.12:8080',
+      '[fd00::5]:80',
+    ]);
+    expect(privateHostAllowlist('no-port.local, http://x:1, a:1/path, :80, user@h:1').size).toBe(0);
+    expect(privateHostAllowlist(undefined).size).toBe(0);
+  });
+
+  it('permits a listed host:port to resolve privately, offline and at fetch time', async () => {
+    process.env.SCANNER_PRIVATE_HOST_ALLOWLIST = 'wiki.corp.local:443,10.0.4.12:8080';
+    await expect(assertPublicUrl('https://wiki.corp.local/feed', internal)).resolves.toBeInstanceOf(URL);
+    expect(() => assertUrlOffline('http://10.0.4.12:8080/api')).not.toThrow();
+    await expect(assertPublicUrl('http://10.0.4.12:8080/api')).resolves.toBeInstanceOf(URL);
+  });
+
+  it('matches host and effective port exactly', async () => {
+    process.env.SCANNER_PRIVATE_HOST_ALLOWLIST = 'wiki.corp.local:443';
+    await expect(assertPublicUrl('http://wiki.corp.local/feed', internal)).rejects.toThrow('non-public');
+    await expect(assertPublicUrl('https://wiki.corp.local:8443/feed', internal)).rejects.toThrow('non-public');
+    await expect(assertPublicUrl('https://other.corp.local/feed', internal)).rejects.toThrow('non-public');
+    expect(() => assertUrlOffline('http://10.0.4.12:8080/api')).toThrow(UnsafeUrlError);
+  });
+
+  it('keeps link-local and cloud metadata blocked even when listed', async () => {
+    process.env.SCANNER_PRIVATE_HOST_ALLOWLIST = '169.254.169.254:80,meta.corp.local:80,[fe80::1]:80';
+    expect(() => assertUrlOffline('http://169.254.169.254/latest')).toThrow('link-local');
+    expect(() => assertUrlOffline('http://[fe80::1]/x')).toThrow('link-local');
+    await expect(assertPublicUrl('http://meta.corp.local/', async () => ['169.254.169.254'])).rejects.toThrow('link-local');
+    expect(isLinkLocalAddress('169.254.1.1')).toBe(true);
+    expect(isLinkLocalAddress('::ffff:169.254.169.254')).toBe(true);
+    expect(isLinkLocalAddress('10.0.0.1')).toBe(false);
+  });
+
+  it('blocks a listed host redirecting into an unlisted internal host', async () => {
+    process.env.SCANNER_PRIVATE_HOST_ALLOWLIST = 'wiki.corp.local:443';
+    const fetchImpl = (async () => new Response(null, { status: 302, headers: { location: 'http://10.9.9.9/admin' } })) as typeof fetch;
+    await expect(safeFetch('https://wiki.corp.local/feed', {}, { fetchImpl, resolver: internal })).rejects.toThrow('non-public');
   });
 });
 

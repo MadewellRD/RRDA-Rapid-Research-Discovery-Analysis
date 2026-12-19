@@ -857,3 +857,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: Shipped strict (no opt-out). Routed under Decisions Needed.
 - **Reversibility**: Reversible.
 - **Owner and review trigger**: Will. Reopens when an operator needs an internal source.
+
+---
+
+## DEC-20261219-010
+
+- **RRDA component and decision statement**: Supersedes DEC-20261219-006. Operator-defined scanners (UPG-06, UPG-07) may reach internal networks only for hosts listed as exact `host:port` entries in `SCANNER_PRIVATE_HOST_ALLOWLIST`; link-local ranges (169.254.0.0/16 incl. cloud metadata, fe80::/10, and their IPv4-mapped forms) remain blocked even for listed hosts.
+- **Tier and tolerance basis**: Tier 2 decision made by Will on 2026-12-19 (decision card, option "Per-host allowlist now"; the PM recommendation was the strict option). Recorded, not PM-ratified. The link-local carve-out is an implementation guardrail inside the chosen option, not a change to it: no internal source is served from link-local, and the metadata endpoint is the highest-impact SSRF target.
+- **Framework basis**: PMBOK 7 risk performance domain (risk response: mitigate, by limiting exposure to named hosts); ITIL 4 change enablement (normal change authorized by the decision owner).
+- **Ground truth queried**: decision card answer 2026-12-19T07:51Z; `support/networkGuard.ts` paths `assertUrlOffline`, `assertPublicUrl`, and `safeFetch` redirect loop.
+- **Action**: UPG-06 branch: `privateHostAllowlist()` parses entries (explicit port required, malformed entries logged and ignored, fail closed); match on lowercased host and effective port (80/443 defaults); offline and fetch-time checks honour it; each redirect hop is matched on its own, so a listed host cannot redirect into an unlisted internal one; a blanket boolean opt-out does not exist. `.env.example` documents the variable. Tests: 5 new cases in `networkGuard.test.ts`.
+- **Reversibility**: Reversible. Emptying the variable restores strict behaviour; reverting the code is self-contained.
+- **Owner and review trigger**: Will. Reopens if an operator needs wildcard or CIDR entries, or on any SSRF finding.

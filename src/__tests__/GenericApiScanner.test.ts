@@ -75,7 +75,7 @@ describe('GenericApiScanner config schema (UPG-06)', () => {
     for (const url of ['http://127.0.0.1/api', 'http://169.254.169.254/latest', 'http://[::1]/x', 'http://localhost:8080/x', 'http://10.1.1.1/']) {
       const scanner = new GenericApiScanner(record({ ...baseConfig, url }));
       expect(await scanner.validate(), url).toBe(false);
-      expect(scanner.validationErrors().join(' ')).toContain('internal sources are not permitted');
+      expect(scanner.validationErrors().join(' ')).toContain('SCANNER_PRIVATE_HOST_ALLOWLIST');
     }
     const badCron = new GenericApiScanner({ ...record(baseConfig), schedule: 'every hour' });
     expect(await badCron.validate()).toBe(false);

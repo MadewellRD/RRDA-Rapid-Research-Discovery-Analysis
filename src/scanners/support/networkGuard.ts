@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import logger from '../../logger.js';
 
 /**
  * Outbound URL guard for operator-configured scanners (UPG-06, UPG-07).
@@ -11,8 +12,13 @@ import { isIP } from 'node:net';
  *     (loopback, RFC 1918, link-local incl. cloud metadata 169.254.169.254,
  *     CGNAT, multicast, reserved, ULA and IPv4-mapped forms are rejected).
  *
- * There is no opt-out: whether operators may scan internal sources is a
- * security posture decision routed separately (DEC-20261219 package).
+ * Internal sources (DEC-20261219-010): SCANNER_PRIVATE_HOST_ALLOWLIST is a
+ * comma-separated list of exact host:port entries (e.g.
+ * `wiki.corp.local:443, 10.0.4.12:8080, [fd00::5]:80`). A URL whose host and
+ * effective port match an entry may resolve to private addresses. Link-local
+ * addresses (169.254.0.0/16 incl. cloud metadata, fe80::/10) stay blocked even
+ * for listed hosts. Every redirect hop is matched on its own, so a listed
+ * host cannot redirect into an unlisted internal one.
  *
  * Residual risk: resolution here and the connection made by fetch() are two
  * lookups, so a DNS-rebinding host can still change answers in between.
@@ -110,6 +116,62 @@ export function isPrivateAddress(ip: string): boolean {
   return true;
 }
 
+/** Link-local ranges stay blocked even for allowlisted hosts (cloud metadata). */
+export function isLinkLocalAddress(ip: string): boolean {
+  const family = isIP(ip);
+  if (family === 4) return ipv4ToInt(ip) >>> 16 === ((169 << 8) | 254);
+  if (family === 6) {
+    const g = expandV6(ip);
+    if (g.length !== 8 || g.some((n) => Number.isNaN(n))) return true;
+    if ((g[0] & 0xffc0) === 0xfe80) return true;
+    const mapped = g.slice(0, 5).every((n) => n === 0) && (g[5] === 0xffff || g[5] === 0);
+    return mapped && g[6] === ((169 << 8) | 254);
+  }
+  return true;
+}
+
+const ALLOWLIST_ENV = 'SCANNER_PRIVATE_HOST_ALLOWLIST';
+
+function hostPortKey(url: URL): string {
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+  return `${url.hostname.toLowerCase()}:${port}`;
+}
+
+/**
+ * Parses SCANNER_PRIVATE_HOST_ALLOWLIST. Entries must be host:port with an
+ * explicit port; malformed entries are logged and ignored (fail closed).
+ */
+export function privateHostAllowlist(raw: string | undefined = process.env[ALLOWLIST_ENV]): Set<string> {
+  const entries = new Set<string>();
+  for (const part of (raw ?? '').split(',')) {
+    const entry = part.trim();
+    if (!entry) continue;
+    const m = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):(\d{1,5})$/.exec(entry);
+    const port = m ? Number(m[2]) : 0;
+    let hostname: string | null = null;
+    if (m && port >= 1 && port <= 65535) {
+      try {
+        hostname = new URL(`http://${m[1]}:1/`).hostname.toLowerCase();
+      } catch {
+        hostname = null;
+      }
+    }
+    if (!hostname) {
+      logger.warn({ entry }, `Ignoring malformed ${ALLOWLIST_ENV} entry (expected exact host:port)`);
+      continue;
+    }
+    entries.add(`${hostname}:${port}`);
+  }
+  return entries;
+}
+
+/** True when the URL's host and effective port are listed in SCANNER_PRIVATE_HOST_ALLOWLIST. */
+export function isAllowlistedPrivateHost(url: URL): boolean {
+  return privateHostAllowlist().has(hostPortKey(url));
+}
+
+const NOT_PERMITTED = `internal sources must be listed in ${ALLOWLIST_ENV} as host:port`;
+
 /** Synchronous shape check: protocol and credentials. Throws UnsafeUrlError. */
 export function assertUrlShape(raw: string): URL {
   let url: URL;
@@ -135,11 +197,17 @@ export function assertUrlShape(raw: string): URL {
 export function assertUrlOffline(raw: string): URL {
   const url = assertUrlShape(raw);
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (isAllowlistedPrivateHost(url)) {
+    if (isIP(host) && isLinkLocalAddress(host)) {
+      throw new UnsafeUrlError(`${host} is link-local; blocked even when allowlisted`);
+    }
+    return url;
+  }
   if (host === 'localhost' || host.endsWith('.localhost')) {
-    throw new UnsafeUrlError(`${host} is a loopback name; internal sources are not permitted`);
+    throw new UnsafeUrlError(`${host} is a loopback name; ${NOT_PERMITTED}`);
   }
   if (isIP(host) && isPrivateAddress(host)) {
-    throw new UnsafeUrlError(`${host} is a non-public address; internal sources are not permitted`);
+    throw new UnsafeUrlError(`${host} is a non-public address; ${NOT_PERMITTED}`);
   }
   return url;
 }
@@ -159,11 +227,14 @@ export async function assertPublicUrl(raw: string, resolver: Resolver = defaultR
     }
   }
   if (addresses.length === 0) throw new UnsafeUrlError(`No addresses for ${host}`);
+  if (isAllowlistedPrivateHost(url)) {
+    const linkLocal = addresses.find((a) => isLinkLocalAddress(a));
+    if (linkLocal) throw new UnsafeUrlError(`${host} resolves to link-local address ${linkLocal}; blocked even when allowlisted`);
+    return url;
+  }
   const blocked = addresses.find((a) => isPrivateAddress(a));
   if (blocked) {
-    throw new UnsafeUrlError(
-      `${host} resolves to non-public address ${blocked}; internal sources are not permitted`
-    );
+    throw new UnsafeUrlError(`${host} resolves to non-public address ${blocked}; ${NOT_PERMITTED}`);
   }
   return url;
 }
