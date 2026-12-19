@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Example Engineering Blog</title>
+    <link>https://blog.example.com/</link>
+    <atom:link href="https://blog.example.com/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>Posts</description>
+    <item>
+      <title><![CDATA[Shipping <b>agents</b> & tools]]></title>
+      <link>https://blog.example.com/posts/agents</link>
+      <description><![CDATA[<p>We built an <em>agent</em> runtime.</p>]]></description>
+      <pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate>
+      <guid isPermaLink="true">https://blog.example.com/posts/agents</guid>
+      <category>AI</category>
+      <category>Agents</category>
+      <dc:creator>Jane Doe</dc:creator>
+    </item>
+    <item>
+      <title>Relative link post</title>
+      <link>/posts/relative</link>
+      <content:encoded><![CDATA[<div>Full body &amp; more</div>]]></content:encoded>
+      <pubDate>Wed, 16 Dec 2026 09:30:00 PST</pubDate>
+    </item>
+    <item>
+      <title>Broken date post</title>
+      <link>https://blog.example.com/posts/broken-date</link>
+      <pubDate>sometime last week</pubDate>
+    </item>
+    <item>
+      <title>Guid-only permalink</title>
+      <guid>https://blog.example.com/posts/guid-only</guid>
+      <dc:date>2026-12-17T08:00:00Z</dc:date>
+    </item>
+    <item>
+      <title>Duplicate of first</title>
+      <link>https://blog.example.com/posts/agents</link>
+    </item>
+    <item>
+      <title>No link at all</title>
+      <guid isPermaLink="false">tag:blog.example.com,2026:42</guid>
+    </item>
+    <item>
+      <title>Unsafe scheme</title>
+      <link>javascript:alert(1)</link>
+    </item>
+  </channel>
+</rss>
