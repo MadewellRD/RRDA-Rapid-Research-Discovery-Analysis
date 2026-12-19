@@ -1,0 +1,21 @@
+# GET /api/v1/scanners/kinds (kind, builtIn)
+  github True
+  hackernews True
+  reddit True
+  arxiv True
+  api False
+  rss False
+
+# POST /api/v1/scanners/:id/test for the four built-ins (dry runs, evidence of plugin path)
+== github
+{"scannerId": "github", "health": {"healthy": false, "checkedAt": "2026-12-19T17:07:25.625Z", "latencyMs": 0, "message": "No GitHub tokens configured (set GITHUB_TOKEN_1 and GITHUB_USERNAME_1)"}, "totalFound": 0, "durationMs": 0}
+== hackernews
+{"scannerId": "hackernews", "health": {"healthy": true, "checkedAt": "2026-12-19T17:07:26.026Z", "latencyMs": 240, "message": "max item 50967279"}, "totalFound": 48, "durationMs": 1175}
+   sample: Mitnc – MIT for everyone except Anthropic license | hackernews
+   sample: UWS Woman Still Lives with 2 Turtles She Saved from Soup in 1975 | hackernews
+== reddit
+{"scannerId": "reddit", "health": {"healthy": false, "checkedAt": "2026-12-19T17:07:27.443Z", "latencyMs": 357, "message": "Reddit returned HTTP 403"}, "totalFound": 0, "durationMs": 42979}
+== arxiv
+{"scannerId": "arxiv", "health": {"healthy": true, "checkedAt": "2026-12-19T17:08:10.346Z", "latencyMs": 179, "message": "cs.AI reachable"}, "totalFound": 80, "durationMs": 12577}
+   sample: Accelerating Video World Models at the Edge via Defect-Adaptive Reanch | arxiv_category
+   sample: Joint Discrete Diffusion | arxiv_category
