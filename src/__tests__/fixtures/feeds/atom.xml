@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://research.example.org/">
+  <title type="text">Example Research Updates</title>
+  <link href="https://research.example.org/" rel="alternate"/>
+  <link href="https://research.example.org/atom.xml" rel="self"/>
+  <id>urn:uuid:60a76c80-d399-11d9-b93C-0003939e0af6</id>
+  <updated>2026-12-18T12:00:00Z</updated>
+  <entry>
+    <title type="html">Sparse &lt;i&gt;attention&lt;/i&gt; at scale</title>
+    <link rel="alternate" type="text/html" href="papers/sparse-attention"/>
+    <link rel="enclosure" href="papers/sparse-attention.pdf"/>
+    <id>tag:research.example.org,2026:1</id>
+    <published>2026-12-18T10:00:00Z</published>
+    <updated>2026-12-18T11:00:00Z</updated>
+    <author><name>A. Researcher</name></author>
+    <author><name>B. Scientist</name></author>
+    <category term="cs.LG"/>
+    <summary type="html"><![CDATA[<p>We show sparse attention <b>scales</b>.</p>]]></summary>
+  </entry>
+  <entry xml:base="https://mirror.example.net/archive/">
+    <title>Entry with its own base</title>
+    <link href="item-2"/>
+    <id>tag:research.example.org,2026:2</id>
+    <updated>not-a-date</updated>
+    <content type="text">Plain content body</content>
+  </entry>
+  <entry>
+    <title>Self link only</title>
+    <link rel="self" href="https://research.example.org/entries/3"/>
+    <id>tag:research.example.org,2026:3</id>
+  </entry>
+</feed>

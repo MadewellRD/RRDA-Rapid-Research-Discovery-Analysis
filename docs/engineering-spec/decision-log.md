@@ -793,7 +793,9 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 
 
-
+
+
+
 
 ---
 
@@ -869,3 +871,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: UPG-06 branch: `privateHostAllowlist()` parses entries (explicit port required, malformed entries logged and ignored, fail closed); match on lowercased host and effective port (80/443 defaults); offline and fetch-time checks honour it; each redirect hop is matched on its own, so a listed host cannot redirect into an unlisted internal one; a blanket boolean opt-out does not exist. `.env.example` documents the variable. Tests: 5 new cases in `networkGuard.test.ts`.
 - **Reversibility**: Reversible. Emptying the variable restores strict behaviour; reverting the code is self-contained.
 - **Owner and review trigger**: Will. Reopens if an operator needs wildcard or CIDR entries, or on any SSRF finding.
+
+---
+
+## DEC-20261219-005
+
+- **RRDA component and decision statement**: UPG-07 RSS/Atom feed scanner type. Ratify `RssFeedScanner` (kind `rss`, type `rss`, non-built-in): RSS 2.0 and Atom 1.0 via fast-xml-parser, CDATA and Atom text constructs, link resolution through xml:base and the feed's site link, lenient date parsing that never fails the scan, dedup within the feed and against `discoveries.url` across all sources, `titleFilter` and `maxItems`; fetch through the UPG-06 guard; registered in `kinds.ts`.
+- **Tier and tolerance basis**: Tier 1, Normal. Additive, reversible. Dedup is cross-source by URL (acceptance says "against existing discoveries"), so an article already stored from HN or another feed is not re-assessed by the LLM; a failed lookup degrades to the store's `ON CONFLICT (source, url)` instead of failing the run.
+- **Framework basis**: Scrum Guide (Definition of Done per acceptance bullet); DevOps/SRE change management (degraded mode over hard failure for a non-critical dependency).
+- **Ground truth queried**: UPG-07 acceptance; `discoveries` schema; fast-xml-parser 5.12.1 behaviour verified by fixture tests (`src/__tests__/fixtures/feeds/rss2.xml`, `atom.xml`). Local run: `npm test` 18 files / 159 tests pass, build 0, lint 0 errors, audit 0. Live smoke (not the gate): `github.com/nodejs/node/releases.atom` parsed, 10 entries, healthy. As of 2026-12-19.
+- **Action**: Branch `upg/upg-07-rss-scanner` stacked on `upg/upg-06-generic-api-scanner`; draft PR; merges after UPG-06.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if RSS 1.0 (RDF) feeds are needed (currently rejected as unsupported format).
