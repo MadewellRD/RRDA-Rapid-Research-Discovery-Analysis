@@ -41,8 +41,8 @@ describe('ScannerFactory (UPG-01)', () => {
     for (const def of builtIns) expect(def.type).toBe('api');
   });
 
-  it('registers the operator-defined kinds as non-built-in (UPG-06)', () => {
-    expect(listKinds().filter((k) => !k.builtIn).map((k) => k.kind).sort()).toEqual(['api']);
+  it('registers the operator-defined kinds as non-built-in (UPG-06, UPG-07)', () => {
+    expect(listKinds().filter((k) => !k.builtIn).map((k) => k.kind).sort()).toEqual(['api', 'rss']);
   });
 
   it.each(BUILT_INS)('createScanner($kind) builds a ScannerPlugin carrying the record fields', (record) => {
