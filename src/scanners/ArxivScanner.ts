@@ -1,6 +1,10 @@
 import { XMLParser } from 'fast-xml-parser';
 import logger from '../logger.js';
+import { z } from 'zod';
 import { Discovery } from '../types/index.js';
+import { BaseScannerPlugin, probeHealth } from './BaseScannerPlugin.js';
+import type { ScannerKindDefinition } from './ScannerFactory.js';
+import { HealthStatus, ScannerConfigRecord, ScannerType } from './ScannerPlugin.js';
 
 interface ArxivEntry {
   id: string;
@@ -24,7 +28,33 @@ function toArray<T>(value: T | T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
-export class ArxivScanner {
+/** ArXiv category ids, e.g. cs.AI, math.CO, q-bio.NC, hep-th. */
+const arxivCategory = z.string().regex(/^[a-z-]+(\.[A-Za-z-]+)?$/, 'invalid arXiv category');
+
+/**
+ * UPG-01: per-instance config. A non-empty `keywords` list adds a full-text
+ * search pass. maxResults is capped at 100 to stay within arXiv API etiquette.
+ */
+export const arxivConfigSchema = z.object({
+  categories: z.array(arxivCategory).min(1).default(['cs.AI', 'cs.SE', 'cs.LG']),
+  maxResults: z.number().int().min(1).max(100).default(10),
+  keywords: z.array(z.string().min(1)).default([]),
+});
+export type ArxivPluginConfig = z.infer<typeof arxivConfigSchema>;
+
+/** Built-in record; mirrors the pre-UPG-01 hardcoded scheduler values. */
+export const arxivDefaultRecord: ScannerConfigRecord = {
+  scannerId: 'arxiv',
+  kind: 'arxiv',
+  displayName: 'ArXiv',
+  enabled: true,
+  schedule: '0 0 * * *',
+  config: { categories: ['cs.AI', 'cs.LG', 'cs.SE', 'cs.CL'], maxResults: 20, keywords: [] },
+  builtIn: true,
+};
+
+export class ArxivScanner extends BaseScannerPlugin<ArxivPluginConfig> {
+  readonly type: ScannerType = 'api';
   // GL-10: export.arxiv.org must be reached over HTTPS.
   private baseUrl = 'https://export.arxiv.org/api/query';
 
@@ -34,8 +64,31 @@ export class ArxivScanner {
     trimValues: true,
   });
 
-  constructor() {
+  constructor(record: ScannerConfigRecord = arxivDefaultRecord) {
+    super(record, arxivConfigSchema);
     logger.info('📚 ArXiv Scanner initialized');
+  }
+
+  /** UPG-01 ScannerPlugin.scan(): configured categories, then keyword search. */
+  async scan(): Promise<Discovery[]> {
+    const settings = this.settings;
+    const discoveries = await this.scanCategories({ categories: settings.categories, maxResults: settings.maxResults });
+    if (settings.keywords.length > 0) {
+      discoveries.push(...(await this.searchByKeywords(settings.keywords, settings.maxResults)));
+    }
+    return discoveries;
+  }
+
+  /** Healthy when a one-result query for the first category parses as an Atom feed. */
+  async healthCheck(): Promise<HealthStatus> {
+    return probeHealth(async () => {
+      const category = this.settings.categories[0];
+      const response = await fetch(`${this.baseUrl}?search_query=${encodeURIComponent(`cat:${category}`)}&start=0&max_results=1`);
+      if (!response.ok) throw new Error(`arXiv API returned HTTP ${response.status}`);
+      const parsed = this.xmlParser.parse(await response.text());
+      if (!parsed?.feed) throw new Error('arXiv API returned a non-Atom payload');
+      return `${category} reachable`;
+    });
   }
 
   async searchByKeywords(keywords: string[], maxResults: number = 20): Promise<Discovery[]> {
@@ -177,3 +230,12 @@ export class ArxivScanner {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }
+
+export const definition: ScannerKindDefinition = {
+  kind: 'arxiv',
+  type: 'api',
+  displayName: 'ArXiv',
+  builtIn: true,
+  configSchema: arxivConfigSchema,
+  create: (record) => new ArxivScanner(record),
+};

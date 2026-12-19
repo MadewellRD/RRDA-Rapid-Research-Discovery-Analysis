@@ -97,3 +97,27 @@ Sprints 1-7 complete (43/47 total tasks). All SHIP, HIGH, MED, and LOW findings 
 Sprint 8 remains open: GL-30 (end-to-end smoke test), GL-31 (branch/PR consolidation — verify no stray branches or unmerged PRs remain), GL-38 (CHANGELOG + v2.0.0 tag). This document (GL-29) is itself the first of the four Sprint 8 gate items and is now complete.
 
 No new findings were raised by this re-audit. No regression was found in any of the 32 suites.
+
+---
+
+# Upgrades Sprint 1 pre-implementation audit (UPG-01, UPG-02, UPG-03, UPG-05)
+
+**Audit date:** 2026-12-19
+**Auditor:** Claude Opus 5.5 (PM Desk, Sprint 1 thread)
+**Commit audited:** `4b35704` (main)
+**Scope:** the scanner layer and every surface Sprint 1 touches: `src/scanners/`, `src/scheduler/index.ts`, `src/server/app.ts` scan and admin paths, `migrations/`, `openapi.yaml`, CI.
+**Baseline ground truth:** `npm ci` clean; `npm test` 11 files / 43 tests passing; `npm run build` exit 0; `npm run lint` 0 errors (9 pre-existing warnings); `npm audit --audit-level=high` exit 0.
+**Gate status: PASS.** No ship-blocking finding. Every finding below has a named disposition inside Sprint 1 or a named downstream UPG owner.
+
+| ID | Suite | Finding | Severity | Disposition |
+|---|---|---|---|---|
+| UA-01 | architecture-design-desk | API and scheduler run as separate processes (Dockerfile, docker-compose). An in-memory registry change in the API process cannot reach the scheduler. | HIGH | DB (`scanner_configs`) is the single source of truth. Scheduler reconciles by polling `updated_at` (default 30 s, inside the 60 s hot-reload criterion). UPG-02, UPG-05. |
+| UA-02 | verification-desk | Scheduler dedup queries `source = <label>` but stores `discovery.source`. HN Show posts (`hackernews_show`) and ArXiv papers (`arxiv_category`) never match, so they are re-assessed by the LLM on every run. | HIGH (cost) | UPG-05 dedups on each discovery's own `source`, matching the `UNIQUE(source, url)` constraint. |
+| UA-03 | maintenance-refactor-desk | Manual scans (`POST /api/v1/admin/scans`, `runScan` in app.ts) and `src/scanners/run.ts` carry their own hardcoded scanner parameters that diverge from the scheduler's. | MED | UPG-03 routes manual scans through the configured plugin for that scanner id; run.ts builds plugins from defaults or DB. |
+| UA-04 | security-threat-desk | Scanner config will carry secrets once UPG-06 adds auth headers. Unauthenticated read of scanner config would leak them. | HIGH | Every `/api/v1/scanners` route requires the admin API key and admin rate limiter; kinds expose `redactConfig`; masked sentinel preserved on PUT. UPG-03. |
+| UA-05 | security-threat-desk | Operator-defined scanner kinds (UPG-06 generic API, UPG-07 RSS) make outbound requests to arbitrary URLs: SSRF surface. Sprint 1 built-in kinds use fixed hosts only. | HIGH | Carried to UPG-06 and UPG-07 acceptance (private-range and scheme allowlist on `validate()`). Sprint 2 thread notified via contract. |
+| UA-06 | security-threat-desk | Adding Zod: `zod@<4.6.6` carries GHSA-mrhx-c7xc-m3w5 (high), which fails the CI audit gate. `openai@4` declares peerOptional `zod@^3.23.8`. | HIGH | `zod@^4.6.7` plus `overrides.openai.zod = $zod`; RRDA never imports openai's zod helpers. UPG-01. |
+| UA-07 | test-strategy-desk | No live Postgres in CI; DB code is tested against a mocked `pg.Pool` (existing pattern). Migrations are not exercised in CI. | MED | Unit tests per acceptance criterion against the mock; migrations verified up and down against the devbox docker-compose Postgres and recorded in the decision log. UPG-02. |
+| UA-08 | product-requirements-desk | No sprint tolerance band is declared for the upgrades program. Under the PM Desk protocol every schedule or scope decision defaults to Tier 2. | MED | Scope is the roadmap's acceptance criteria as authorized by Will on 2026-12-19 ("Lets Begin Sprints 1 & 2"). Derived additions needed to meet Sprint 2 acceptance are logged as decisions, not silently added. DEC-20261219-001. |
+
+Suites with no Sprint 1 findings: technical-discovery, issue-planning, implementation-handoff, review-quality, ci-failure, release-operations, deployment, observability-readiness, incident-response, docs-traceability, and the 14 web suites (no dashboard change in Sprint 1).

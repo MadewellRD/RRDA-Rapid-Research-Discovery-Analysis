@@ -1,5 +1,9 @@
 import logger from '../logger.js';
+import { z } from 'zod';
 import { Discovery } from '../types/index.js';
+import { BaseScannerPlugin, probeHealth } from './BaseScannerPlugin.js';
+import type { ScannerKindDefinition } from './ScannerFactory.js';
+import { HealthStatus, ScannerConfigRecord, ScannerType } from './ScannerPlugin.js';
 
 interface RedditPost {
   data: {
@@ -29,11 +33,78 @@ export interface RedditScanConfig {
   timeFilter?: 'hour' | 'day' | 'week' | 'month' | 'year' | 'all';
 }
 
-export class RedditScanner {
+/** Subreddit names: letters, digits, underscore (Reddit's own rule), 2-21 chars. */
+const subredditName = z.string().regex(/^[A-Za-z0-9_]{2,21}$/, 'invalid subreddit name');
+
+/**
+ * UPG-01: per-instance config. A non-empty `keywords` list adds a site-wide
+ * search pass with `keywordMinScore`.
+ */
+export const redditConfigSchema = z.object({
+  subreddits: z.array(subredditName).min(1).default(['programming', 'machinelearning', 'artificial', 'startups']),
+  minScore: z.number().int().min(0).default(10),
+  timeFilter: z.enum(['hour', 'day', 'week', 'month', 'year', 'all']).default('day'),
+  keywords: z.array(z.string().min(1)).default([]),
+  keywordMinScore: z.number().int().min(0).default(10),
+});
+export type RedditPluginConfig = z.infer<typeof redditConfigSchema>;
+
+/** Built-in record; mirrors the pre-UPG-01 hardcoded scheduler values. */
+export const redditDefaultRecord: ScannerConfigRecord = {
+  scannerId: 'reddit',
+  kind: 'reddit',
+  displayName: 'Reddit',
+  enabled: true,
+  schedule: '0 */6 * * *',
+  config: {
+    subreddits: ['programming', 'machinelearning', 'devops', 'webdev', 'LocalLLaMA', 'artificial', 'learnprogramming', 'softwaredevelopment'],
+    minScore: 150,
+    timeFilter: 'day',
+    keywords: [],
+    keywordMinScore: 10,
+  },
+  builtIn: true,
+};
+
+export class RedditScanner extends BaseScannerPlugin<RedditPluginConfig> {
+  readonly type: ScannerType = 'api';
   private baseUrl = 'https://www.reddit.com';
 
-  constructor() {
+  constructor(record: ScannerConfigRecord = redditDefaultRecord) {
+    super(record, redditConfigSchema);
     logger.info('🔴 Reddit Scanner initialized');
+  }
+
+  /** UPG-01 ScannerPlugin.scan(): configured subreddits, then keyword search. */
+  async scan(): Promise<Discovery[]> {
+    const settings = this.settings;
+    const discoveries = await this.scanSubreddits({
+      subreddits: settings.subreddits,
+      minScore: settings.minScore,
+      timeFilter: settings.timeFilter,
+    });
+    if (settings.keywords.length > 0) {
+      discoveries.push(...(await this.searchByKeywords(settings.keywords, settings.keywordMinScore)));
+    }
+    return discoveries;
+  }
+
+  /**
+   * Healthy when the first configured subreddit's listing returns JSON. Uses
+   * the same 429 backoff as scans (GL-09).
+   */
+  async healthCheck(): Promise<HealthStatus> {
+    return probeHealth(async () => {
+      const subreddit = this.settings.subreddits[0];
+      const response = await this.fetchWithBackoff(`${this.baseUrl}/r/${subreddit}/top.json?t=day&limit=1`, `health r/${subreddit}`);
+      if (!response) throw new Error('Reddit rate limited (429) after retries');
+      if (response.status !== 200) throw new Error(`Reddit returned HTTP ${response.status}`);
+      const contentType = response.headers.get('content-type');
+      if (!contentType || !contentType.includes('application/json')) {
+        throw new Error('Reddit returned a non-JSON response (blocked or rate limited)');
+      }
+      return `r/${subreddit} reachable`;
+    });
   }
 
   async scanSubreddits(config: RedditScanConfig = {}): Promise<Discovery[]> {
@@ -226,3 +297,12 @@ export class RedditScanner {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }
+
+export const definition: ScannerKindDefinition = {
+  kind: 'reddit',
+  type: 'api',
+  displayName: 'Reddit',
+  builtIn: true,
+  configSchema: redditConfigSchema,
+  create: (record) => new RedditScanner(record),
+};
