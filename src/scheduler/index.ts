@@ -3,6 +3,7 @@ dotenv.config();
 
 import logger from '../logger.js';
 import { InnovationScheduler } from './InnovationScheduler.js';
+import { isSchedulerEnabled } from './enabled.js';
 
 /**
  * Scheduler process entry point (npm run start:scheduler). The scheduler
@@ -10,6 +11,11 @@ import { InnovationScheduler } from './InnovationScheduler.js';
  * dependencies.
  */
 async function main() {
+  if (!isSchedulerEnabled()) {
+    logger.info('ENABLE_SCHEDULER is disabled; scheduler process exiting without scheduling scans.');
+    return;
+  }
+
   const scheduler = new InnovationScheduler();
 
   const stop = async () => {

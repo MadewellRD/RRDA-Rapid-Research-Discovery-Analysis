@@ -59,6 +59,7 @@ services:
       target: runtime
     command: ["npm", "run", "start:scheduler"]
     environment:
+      ENABLE_SCHEDULER: ${ENABLE_SCHEDULER:-true}
       DATABASE_URL: ${DATABASE_URL:-postgresql://rda_user:rda_password@postgres:5432/rda_intelligence}
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
