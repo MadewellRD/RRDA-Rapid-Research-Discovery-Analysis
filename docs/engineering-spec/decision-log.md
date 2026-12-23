@@ -1168,3 +1168,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: INSERT gains `upvotes` and `comments`; ON CONFLICT refreshes them; values are whole numbers, missing or non-finite becomes 0, a negative Reddit score is kept. Rows stored before this change keep 0: the original counts cannot be recovered, they refresh on the next re-scan of the same item. Not changed: GitHub rows (no upvotes), the dashboard display.
 - **Reversibility**: Reversible. Revert the PR; stored counts are harmless data.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens if a scanner starts reporting a counter under another name.
+
+---
+
+## DEC-20261223-019
+
+- **RRDA component and decision statement**: Capability gap G-19. The GitHub scanner's `since` setting (daily, weekly, monthly) was validated, editable in the scanner configuration and passed to `scanTrending`, which ignored it and always searched repositories created in the last 7 days with more than 50 stars. `scanTrending` now builds its query from the setting (1, 7 or 30 days) and from `minStars` (which can raise the 50 star floor, never lower it).
+- **Tier and tolerance basis**: Tier 1, Normal. Applies a documented, already-validated setting; no schema or contract change. Will ruled G-19 "Open - Needs Code" on 2026-12-23.
+- **Framework basis**: ITIL 4 change enablement (normal change); DevOps/SRE change management (blast-radius limit: one search query string; rollback by revert).
+- **Ground truth queried**: `GitHubScanner.scanTrending` on origin/main (hardcoded 7 days and `stars:>50`), `githubConfigSchema` (`since` default `daily`, `minStars` default 10), `githubDefaultRecord` and the seeded `scanner_configs` row (`since: daily`). Vitest `ScannerPlugins.test.ts` 31 pass, `tsc` clean. As of 2026-12-23.
+- **Action**: New exported `buildTrendingQuery(language, since, minStars, now)`; `scan()` passes `minStars`; the star floor constant is `TRENDING_MIN_STARS = 50`. Behaviour change to know about: the built-in scanner is seeded with `since: daily`, so an unchanged installation moves from a 7 day to a 1 day creation window. That is what the setting says, and with a 15 minute schedule and deduplication it surfaces new repositories as they appear; set `since` to `weekly` in the scanner configuration to restore the old window. Not changed: the empty default keyword list (search pass stays off by default) and the token requirement; the README sentences about them need Will's ruling as corrections.
+- **Reversibility**: Reversible. Revert the PR, or set `since` to `weekly` per scanner.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens if the daily window yields too few repositories on the live GitHub scanner.
