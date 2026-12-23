@@ -932,6 +932,30 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Reversibility**: Reversible. Revert the PR.
 - **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if a kind emits a JSON Schema shape the form cannot render (it falls back to a JSON editor per field and a raw JSON mode for the whole config).
 
+---
+
+## DEC-20261223-001
+
+- **RRDA component and decision statement**: Scheduler startup ordering. Cron schedules, the `scanner_configs` watch and the system tasks go live before the initial scan and first innovation cycle, so a scanner saved during the startup scan is picked up within the poll interval. Closes the Gate 1 defect recorded in DEC-20261219-012.
+- **Tier and tolerance basis**: Tier 1, Normal. Internal runtime behavior inside the UPG-05 acceptance (60 s hot reload), reversible, no API contract, license or external-source surface touched. Closing the gate with the defect carried as a risk was the lesser path and was not taken.
+- **Framework basis**: DevOps/SRE change management (fix the failing acceptance rather than accept it as risk; overlap made safe by existing per-scanner mutex plus a new innovation-cycle guard); Scrum Guide (Definition of Done for UPG-05 not met until the bound holds); PRINCE2 stage boundary (Gate 1 stays open until re-measured).
+- **Ground truth queried**: DEC-20261219-012 evidence (startup scan 99 s, pickup of a scanner saved in that window up to 56.6 s and unbounded in principle); `InnovationScheduler.start()` on main c0bdd82. Unit suite 23 files / 258 tests pass before this change; regression tests fail on the old ordering and pass on the new. As of 2026-12-23.
+- **Action**: Branch `upg/scheduler-watch-before-scan`. `start()` reordered; `runInnovationCycle()` skips an overlapping run; 2 new tests. Live re-measurement of the 60 s bound on a real stack is still required before Gate 1 closes.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if live re-measurement exceeds 60 s.
+
+---
+
+## DEC-20261223-002
+
+- **RRDA component and decision statement**: Addendum to DEC-20261223-001 (PR 78, merged as c943c11). The PR carried two further changes beyond the scheduler ordering fix, each with its own reason: (1) vitest `testTimeout` and `hookTimeout` raised to 30 s in the backend and dashboard configs because cold server imports and jsdom form tests exceeded 10 s and 5 s on the shared self-hosted runner; (2) dashboard dev dependency `jsdom` 25 to 29.1.1 because new high advisory GHSA-wp8c-jm64-5g84 (parse5 denial of service) failed the `npm audit --audit-level=high` gate.
+- **Tier and tolerance basis**: Tier 1, Normal. Test configuration and a test-only dependency major, both reversible, no shipped code or contract touched.
+- **Framework basis**: ITIL 4 change enablement (each change recorded separately); DevOps/SRE change management (fix the root cause of red CI, never skip or quarantine tests; the audit gate was not relaxed).
+- **Ground truth queried**: CI logs for PR 78 runs 51231525007 and 51233596875 and 51236515090; `npm audit` before and after (2 high, then 0); dashboard `npm test` 31 passed on jsdom 29.1.1; backend 258 passed. As of 2026-12-23.
+- **Action**: Recorded after merge; PR 78 body updated to name both changes. Supersedes nothing; DEC-20261223-001 stays as written.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if CI timeouts recur above 30 s or jsdom 29 breaks a dashboard test.
+
 ## DEC-20261222-001
 
 - **RRDA component and decision statement**: `src/llm/client.ts` LLM client. Ratify an explicit, environment-configurable request timeout (`LLM_TIMEOUT_SECONDS`, default 1800 s) applied to the OpenAI-compatible client for both the `openai` and `bitnet` providers, so RRDA can run on a local model whose generation speed is hardware-bound.

@@ -123,6 +123,7 @@ export class InnovationScheduler {
   private readonly systemTasks: ScheduledTask[] = [];
   /** Per-scanner-id overlap guard: in-flight runs keyed by scanner id. */
   private readonly running = new Map<string, Promise<void>>();
+  private innovationRunning = false;
   private readonly listeners: Array<[string, (...args: never[]) => void]> = [];
   private stopped = false;
 
@@ -178,13 +179,6 @@ export class InnovationScheduler {
     }
     logger.info(`INNOVATION AGENT: every 20 minutes, creative model ${process.env.INNOVATION_CREATIVE_MODEL || 'gpt-4o'}`);
 
-    if (runInitial) {
-      logger.info('Running initial intelligence scan...');
-      await this.runAllScans();
-      logger.info('Running first innovation cycle...');
-      await this.runInnovationCycle();
-    }
-
     for (const scanner of enabled) {
       this.scheduleScanner(scanner);
     }
@@ -211,6 +205,17 @@ export class InnovationScheduler {
         this.deps.alerts.sendWeeklyReport().catch((e: Error) => logger.error(`Weekly report failed: ${e.message}`));
       }, { timezone: TIMEZONE })
     );
+
+    // DEC-20261223-001: the cron schedules, the config watch and the system
+    // tasks are live BEFORE the initial scan, so a scanner saved while the
+    // (slow) startup scan runs is picked up within the poll interval. The
+    // per-scanner mutex and the innovation guard make the overlap safe.
+    if (runInitial) {
+      logger.info('Running initial intelligence scan...');
+      await this.runAllScans();
+      logger.info('Running first innovation cycle...');
+      await this.runInnovationCycle();
+    }
 
     logger.info(`RRDA scheduler is live: ${this.scannerTasks.size} scanner schedules, innovation agent every 20 min`);
   }
@@ -253,6 +258,11 @@ export class InnovationScheduler {
   // ─── Innovation Cycle ─────────────────────────────────────────
 
   async runInnovationCycle(): Promise<void> {
+    if (this.innovationRunning) {
+      logger.info('[INNOVATION] cycle still running, skipping overlap');
+      return;
+    }
+    this.innovationRunning = true;
     this.stats.innovationCycles++;
     try {
       const proposal = await this.deps.innovation.run();
@@ -260,6 +270,8 @@ export class InnovationScheduler {
     } catch (err) {
       logger.error(`Innovation cycle failed: ${err instanceof Error ? err.message : String(err)}`);
       this.stats.errors++;
+    } finally {
+      this.innovationRunning = false;
     }
   }
 
