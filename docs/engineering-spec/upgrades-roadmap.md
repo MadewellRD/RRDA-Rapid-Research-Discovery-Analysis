@@ -516,6 +516,8 @@
 
 ### UPG-28: Dashboard discovery detail view
 
+**Superseded:** by the console rebuild (DEC-20261223-008, ratified by Will on 2026-12-23). This edit followed from that ratification. The discovery detail view is delivered by the console's detail sheet and discovery ledger; the acceptance above is kept as the original record and is not tracked as pending work.
+
 **Gaps:** discovery list is flat; no drill-down; no score visualization  
 **Acceptance:**
 - Clicking a discovery opens full detail view: all scores displayed as radar chart (multi-dimensional), source metadata, timestamps, classification, deep analysis report (if available) rendered as formatted sections, related discoveries (from correlation clusters) listed with links, score history if re-scored, action buttons (trigger deep analysis, change status, rate)
@@ -528,6 +530,8 @@
 ---
 
 ### UPG-29: Dashboard analytics and charts
+
+**Superseded:** by the console rebuild (DEC-20261223-008, ratified by Will on 2026-12-23). This edit followed from that ratification. The console computes its overview, daily series and distributions from live aggregate reads (`/api/v1/overview`, `/api/v1/discoveries/plate`) rather than an `analytics_snapshots` rollup; the acceptance above is kept as the original record. Trend velocity and queue throughput remain unbuilt and depend on UPG-18 and UPG-08.
 
 **Gaps:** no analytics; no visual representation of system throughput or trends  
 **Acceptance:**

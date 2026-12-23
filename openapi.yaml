@@ -19,6 +19,7 @@ tags:
   - name: Jobs
   - name: Admin
   - name: Scanners
+  - name: Console
 security: []
 paths:
   /:
@@ -104,6 +105,17 @@ paths:
           in: query
           description: Case-insensitive substring match against title or description.
           schema: { type: string }
+        - name: status
+          in: query
+          description: Filter by lifecycle status. Any other value is a 400.
+          schema: { type: string, enum: [discovered, analyzed, archived] }
+        - name: sort
+          in: query
+          description: Sort column. Ties always break on id descending, so pages are stable.
+          schema: { type: string, enum: [discovered_at, threat, opportunity], default: discovered_at }
+        - name: dir
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
       responses:
         "200":
           description: OK
@@ -118,6 +130,86 @@ paths:
                   page: { type: integer }
                   limit: { type: integer }
                   total: { type: integer }
+  /api/v1/discoveries/plate:
+    get:
+      tags: [Console]
+      summary: Scored discoveries as columnar points
+      description: >
+        Every classified discovery as one compact array per point, newest first,
+        for drawing the console plate. Rows with no intelligence_level are not
+        included (they have no scores to plot); they are counted as unscored by
+        /api/v1/overview. Archived rows are excluded unless includeArchived=true.
+        When more rows match than limit allows, truncated is true and total
+        carries the full match count.
+      parameters:
+        - name: source
+          in: query
+          schema: { type: string }
+        - name: since
+          in: query
+          description: ISO 8601 timestamp with offset. Only discoveries at or after it.
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 5000, default: 2000 }
+        - name: includeArchived
+          in: query
+          schema: { type: string, enum: ["true", "false"], default: "false" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DiscoveryPlate" }
+        "400":
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/overview:
+    get:
+      tags: [Console]
+      summary: Console home aggregates
+      description: >
+        Totals, window counts by level, status and source, a zero-filled daily
+        series, and the latest scan job per source, in one round trip. Day
+        buckets follow the database session time zone, the same one that
+        discovered_at is stored in. asOf is the server clock at query time.
+      parameters:
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 90, default: 7 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Overview" }
+        "400":
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/jobs/{id}:
+    get:
+      tags: [Jobs]
+      summary: Get one scan job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScanJob" }
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   /api/v1/discoveries/{id}:
     get:
       tags: [Discoveries]
@@ -182,7 +274,21 @@ paths:
     get:
       tags: [Jobs]
       summary: List recent scan jobs
-      description: Most recent 20 scan jobs across all sources.
+      description: Scan jobs, newest first. Defaults to the 20 most recent across all sources; page backwards with before.
+      parameters:
+        - name: source
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: before
+          in: query
+          description: ISO 8601 timestamp. Only jobs that started before it. A malformed value is a 400.
+          schema: { type: string, format: date-time }
       responses:
         "200":
           description: OK
@@ -858,6 +964,72 @@ components:
         last_scan: { type: string, format: date-time, nullable: true }
         total_discoveries: { type: integer }
         recent_discoveries: { type: integer }
+    DiscoveryPlate:
+      type: object
+      required: [columns, levels, sources, points, count, total, truncated]
+      properties:
+        columns:
+          type: array
+          items: { type: string }
+          example: [id, sourceIndex, levelIndex, threat, opportunity, epochSeconds]
+        levels:
+          type: array
+          items: { type: string }
+          example: [CRITICAL, HIGH, MEDIUM, LOW, NOISE]
+        sources:
+          type: array
+          description: Source names in order of first appearance; sourceIndex indexes this array.
+          items: { type: string }
+        points:
+          type: array
+          description: One array per discovery, in the order given by columns.
+          items:
+            type: array
+            items: { type: number }
+        count: { type: integer }
+        total: { type: integer }
+        truncated: { type: boolean }
+    Overview:
+      type: object
+      required: [asOf, windowDays, totals, window, daily, latestJobs]
+      properties:
+        asOf: { type: string, format: date-time }
+        windowDays: { type: integer }
+        totals:
+          type: object
+          properties:
+            discoveries: { type: integer }
+            unscored: { type: integer, description: Rows with no intelligence_level. }
+        window:
+          type: object
+          properties:
+            byLevel:
+              type: object
+              description: CRITICAL, HIGH, MEDIUM, LOW, NOISE and UNSCORED, each present and zero when empty.
+              additionalProperties: { type: integer }
+            byStatus:
+              type: object
+              description: discovered, analyzed and archived, each present and zero when empty.
+              additionalProperties: { type: integer }
+            bySource:
+              type: array
+              items:
+                type: object
+                properties:
+                  source: { type: string }
+                  count: { type: integer }
+        daily:
+          type: array
+          items:
+            type: object
+            properties:
+              day: { type: string, format: date }
+              count: { type: integer }
+              critical: { type: integer }
+              maxThreat: { type: number }
+        latestJobs:
+          type: array
+          items: { $ref: "#/components/schemas/ScanJob" }
     ScanJob:
       type: object
       properties:
