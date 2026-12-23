@@ -1,0 +1,28 @@
+name: Docker smoke
+
+# G-09: builds the api and worker images and checks them (scripts/docker-smoke.sh).
+# This is the gate for G-01: automatic deep analysis must not be enabled in a
+# release until this has passed on the current Dockerfile.
+#
+# CI for this repository stays on the self-hosted runner (Will's ruling on G-21),
+# and the checks that run on every PR are the two jobs in ci.yml. This one is
+# started by hand (Actions, "Docker smoke", Run workflow) because it builds
+# images and clones from GitHub, which is slow and needs Docker on the runner.
+# The script is bash and the runner has no usable bash on PATH (WSL there has
+# only the docker-desktop distro), so the step calls Git for Windows' bash by
+# full path. First run: PASS on 2026-12-23 from Git Bash on the Windows Docker
+# Desktop daemon.
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    name: Docker smoke
+    runs-on: [self-hosted, windows, rrda]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images and run the smoke checks
+        shell: pwsh
+        run: '& "C:\Program Files\Git\bin\bash.exe" scripts/docker-smoke.sh'
