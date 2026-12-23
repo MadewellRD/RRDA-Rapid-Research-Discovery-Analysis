@@ -12,6 +12,11 @@ dotenv.config();
 const MAX_REASONING_CHARS = 4000;
 const MAX_ACTION_CHARS = 1000;
 
+/** Engagement counters are stored as whole numbers; a missing or non-finite value is 0. */
+function toCount(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0;
+}
+
 /** Returns a trimmed string capped at `max` characters, or null when there is no text. */
 function clampText(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
@@ -110,6 +115,9 @@ Respond with valid JSON (no markdown):
     // a runaway completion cannot bloat the row.
     const reasoning = clampText(assessment.reasoning, MAX_REASONING_CHARS);
     const recommendedAction = clampText(assessment.recommendedAction, MAX_ACTION_CHARS);
+    // G-13: Hacker News and Reddit scanners report points and comment counts;
+    // they were collected and then dropped by this INSERT, so every stored
+    // upvote and comment count read 0.
     const shouldAnalyzeDeep = typeof assessment.shouldAnalyzeDeep === 'boolean' ? assessment.shouldAnalyzeDeep : null;
 
     const result = await this.pool.query(
@@ -122,11 +130,13 @@ Respond with valid JSON (no markdown):
        (source, source_id, url, title, description, stars, forks,
         intelligence_level, threat_score, opportunity_score, metadata,
         reasoning, recommended_action, should_analyze_deep, assessed_model, assessed_at,
-        status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), $16)
+        upvotes, comments, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), $16, $17, $18)
        ON CONFLICT (source, url)
        DO UPDATE SET
          stars = EXCLUDED.stars,
+         upvotes = EXCLUDED.upvotes,
+         comments = EXCLUDED.comments,
          intelligence_level = EXCLUDED.intelligence_level,
          threat_score = EXCLUDED.threat_score,
          opportunity_score = EXCLUDED.opportunity_score,
@@ -156,6 +166,8 @@ Respond with valid JSON (no markdown):
         recommendedAction,
         shouldAnalyzeDeep,
         getDefaultModel(),
+        toCount(discovery.upvotes),
+        toCount(discovery.comments),
         'analyzed',
       ]
     );

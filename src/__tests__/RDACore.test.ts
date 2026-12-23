@@ -90,6 +90,42 @@ describe('RDACore (src/core/RDACore.ts)', () => {
     expect(sql).toMatch(/status\s*=\s*CASE\s+WHEN\s+discoveries\.status\s*=\s*'archived'/i);
   });
 
+  describe('storeDiscovery persists engagement counters (G-13)', () => {
+    const assessment = { level: 'HIGH' as const, threatScore: 5, opportunityScore: 5, reasoning: 'r', recommendedAction: 'a' };
+    const base = { source: 'hackernews', sourceId: '9', url: 'https://news.ycombinator.com/item?id=9', title: 'Show HN: agent', description: 'd' };
+
+    async function store(extra: Record<string, unknown>) {
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] });
+      const { RDACore } = await import('../core/RDACore.js');
+      await new RDACore().storeDiscovery({ ...base, ...extra } as never, assessment);
+      return mockQuery.mock.calls[0] as [string, unknown[]];
+    }
+
+    it('writes upvotes and comments and refreshes them on re-scan', async () => {
+      const [sql, params] = await store({ upvotes: 412, comments: 87 });
+      expect(sql).toMatch(/upvotes\s*=\s*EXCLUDED\.upvotes/);
+      expect(sql).toMatch(/comments\s*=\s*EXCLUDED\.comments/);
+      expect(params[15]).toBe(412);
+      expect(params[16]).toBe(87);
+      expect(params[params.length - 1]).toBe('analyzed');
+    });
+
+    it('stores 0 for a missing, non-finite or fractional counter', async () => {
+      const [, a] = await store({});
+      expect(a[15]).toBe(0);
+      expect(a[16]).toBe(0);
+      mockQuery.mockReset();
+      const [, b] = await store({ upvotes: Number.NaN, comments: 12.9 });
+      expect(b[15]).toBe(0);
+      expect(b[16]).toBe(12);
+    });
+
+    it('keeps a negative Reddit score as is', async () => {
+      const [, params] = await store({ upvotes: -4, comments: 0 });
+      expect(params[15]).toBe(-4);
+    });
+  });
+
   describe('storeDiscovery persists the assessment output (G-05)', () => {
     const discovery = {
       source: 'github',
