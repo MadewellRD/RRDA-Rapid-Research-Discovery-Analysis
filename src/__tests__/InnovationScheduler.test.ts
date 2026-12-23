@@ -60,6 +60,7 @@ function harness(records: ScannerConfigRecord[], existing: Array<{ source: strin
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('InnovationScheduler config sourced from the database (UPG-02)', () => {
@@ -323,6 +324,28 @@ describe('InnovationScheduler dynamic scheduling and hot reload (UPG-05)', () =>
     expect(lines).toContain('[SCAN] [hn-ai-watch] starting');
     expect(lines.some((l) => l.startsWith('[SCAN] [hn-ai-watch] finished in'))).toBe(true);
     await h.scheduler.shutdown();
+  });
+
+  it('startup line reports the provider and models the LLM client will actually call (DEF-20261222-001 addendum)', async () => {
+    vi.stubEnv('LLM_PROVIDER', 'bitnet');
+    vi.stubEnv('BITNET_MODEL', 'nemotron-3.5-bolt-e4b');
+    vi.stubEnv('INNOVATION_CREATIVE_MODEL', '');
+    const info = vi.spyOn(logger, 'info');
+    const local = harness([hackerNewsDefaultRecord]);
+    await local.scheduler.start({ runInitial: false });
+    const localLine = info.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith('INNOVATION AGENT:'));
+    expect(localLine).toBe('INNOVATION AGENT: every 20 minutes, provider bitnet, scoring model nemotron-3.5-bolt-e4b, creative model nemotron-3.5-bolt-e4b');
+    await local.scheduler.shutdown();
+
+    vi.stubEnv('LLM_PROVIDER', 'openai');
+    vi.stubEnv('INNOVATION_MODEL', '');
+    vi.stubEnv('INNOVATION_CREATIVE_MODEL', 'gpt-4o-custom');
+    info.mockClear();
+    const hosted = harness([hackerNewsDefaultRecord]);
+    await hosted.scheduler.start({ runInitial: false });
+    const hostedLine = info.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith('INNOVATION AGENT:'));
+    expect(hostedLine).toBe('INNOVATION AGENT: every 20 minutes, provider openai, scoring model gpt-4o-mini, creative model gpt-4o-custom');
+    await hosted.scheduler.shutdown();
   });
 
   it('graceful shutdown stops watching, destroys every dynamic task and waits for in-flight scans', async () => {

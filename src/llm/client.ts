@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 
-function getProvider(): string {
+export function getProvider(): string {
   return process.env.LLM_PROVIDER || 'openai';
 }
 
