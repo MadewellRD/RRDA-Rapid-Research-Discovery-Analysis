@@ -4,11 +4,13 @@ import fs from 'fs';
 import path from 'path';
 
 const root = path.resolve(__dirname, '..', '..');
-const deploy = fs.readFileSync(path.join(root, 'scripts', 'deploy.sh'), 'utf8');
+// The CI runner checks files out with CRLF on Windows; normalize so the checks do not depend on it.
+const read = (...parts: string[]) => fs.readFileSync(path.join(root, ...parts), 'utf8').replace(/\r\n/g, '\n');
+const deploy = read('scripts', 'deploy.sh');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
 
 function unit(name: string): string {
-  return fs.readFileSync(path.join(root, 'scripts', 'systemd', name), 'utf8');
+  return read('scripts', 'systemd', name);
 }
 
 function execStart(text: string): string {
@@ -19,7 +21,7 @@ function execStart(text: string): string {
 
 describe('deploy script and reference systemd units (G-20)', () => {
   it('is valid bash', () => {
-    expect(() => execFileSync('bash', ['-n', path.join(root, 'scripts', 'deploy.sh')])).not.toThrow();
+    expect(() => execFileSync('bash', ['-n'], { input: deploy })).not.toThrow();
   });
 
   it('manages the scheduler as well as the API', () => {
