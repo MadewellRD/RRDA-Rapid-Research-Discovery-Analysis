@@ -1,6 +1,7 @@
 import logger from '../logger.js';
 import { getSetting } from '../config/settings.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
+import type { DeliveryOutcome } from './delivery.js';
 
 export interface SlackAlert {
   type: 'critical' | 'high' | 'daily_digest' | 'weekly_report';
@@ -35,7 +36,7 @@ export class SlackNotifier {
   /**
    * Send critical threat alert
    */
-  async sendCriticalAlert(discovery: Discovery): Promise<void> {
+  async sendCriticalAlert(discovery: Discovery): Promise<DeliveryOutcome> {
     const message = {
       text: '🚨 CRITICAL COMPETITIVE THREAT DETECTED',
       blocks: [
@@ -70,13 +71,13 @@ export class SlackNotifier {
       ],
     };
 
-    await this.send(message);
+    return this.send(message);
   }
 
   /**
    * Send high priority alert
    */
-  async sendHighPriorityAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
+  async sendHighPriorityAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<DeliveryOutcome> {
     const message = {
       text: '⚠️ High Priority Discovery',
       blocks: [
@@ -108,7 +109,7 @@ export class SlackNotifier {
       ],
     };
 
-    await this.send(message);
+    return this.send(message);
   }
 
   /**
@@ -119,7 +120,7 @@ export class SlackNotifier {
     critical: number;
     high: number;
     topDiscoveries: Discovery[];
-  }): Promise<void> {
+  }): Promise<DeliveryOutcome> {
     const discoveries = stats.topDiscoveries
       .slice(0, 5)
       .map((d, i) => `${i + 1}. *${d.title}* (${d.stars || d.upvotes || 0} ⭐)\n   ${d.url}`)
@@ -153,7 +154,7 @@ export class SlackNotifier {
       ],
     };
 
-    await this.send(message);
+    return this.send(message);
   }
 
   /**
@@ -168,7 +169,7 @@ export class SlackNotifier {
     topThreats: Discovery[];
     topOpportunities: Discovery[];
     trends: string[];
-  }): Promise<void> {
+  }): Promise<DeliveryOutcome> {
     const threats = report.topThreats.slice(0, 3).map((d, i) => `${i + 1}. ${d.title}`).join('\n');
     const opportunities = report.topOpportunities.slice(0, 3).map((d, i) => `${i + 1}. ${d.title}`).join('\n');
 
@@ -214,13 +215,13 @@ export class SlackNotifier {
       ],
     };
 
-    await this.send(message);
+    return this.send(message);
   }
 
   /**
    * Send custom alert
    */
-  async sendCustomAlert(alert: SlackAlert): Promise<void> {
+  async sendCustomAlert(alert: SlackAlert): Promise<DeliveryOutcome> {
     const indicator = SEVERITY_INDICATOR[alert.type];
 
     const message = {
@@ -241,7 +242,7 @@ export class SlackNotifier {
       ],
     };
 
-    await this.send(message);
+    return this.send(message);
   }
 
   /**
@@ -263,8 +264,7 @@ export class SlackNotifier {
         ],
       };
 
-      await this.send(message);
-      return true;
+      return (await this.send(message)) === 'sent';
     } catch (error) {
       logger.error(`❌ Slack test failed: ${error}`);
       return false;
@@ -274,10 +274,10 @@ export class SlackNotifier {
   /**
    * Send message to Slack
    */
-  private async send(message: any): Promise<void> {
+  private async send(message: any): Promise<DeliveryOutcome> {
     if (!this.webhookUrl) {
       logger.info('⚠️  Slack not configured, skipping notification');
-      return;
+      return 'skipped';
     }
 
     try {
@@ -294,6 +294,7 @@ export class SlackNotifier {
       }
 
       logger.info('✅ Slack notification sent');
+      return 'sent';
     } catch (error: any) {
       logger.error('❌ Failed to send Slack notification:', error.message);
       throw error;

@@ -105,9 +105,9 @@ describe('ReportGenerator (src/notifiers/ReportGenerator.ts) -- GL-22, GL-33', (
     const trendsCallSql = mockQuery.mock.calls[1][0] as string;
     expect(trendsCallSql).toContain('LIMIT 1000');
 
-    // GL-22 / gap 37: no more hardcoded fake dollar multipliers -- 0 plus a warning.
-    expect(report.costSavings).toBe(0);
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('no real cost model is configured'));
+    // G-17: there is no cost model, so the report carries no savings figure at all
+    // (it used to carry a constant 0 that the email printed as "$0 in potential cost savings").
+    expect(report).not.toHaveProperty('costSavings');
 
     warnSpy.mockRestore();
   });

@@ -1,4 +1,5 @@
 import logger from '../logger.js';
+import type { DeliveryOutcome } from './delivery.js';
 import nodemailer from 'nodemailer';
 import { getSetting } from '../config/settings.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
@@ -72,7 +73,7 @@ export class EmailNotifier {
     high: number;
     medium: number;
     discoveries: Discovery[];
-  }): Promise<void> {
+  }): Promise<DeliveryOutcome> {
     const html = this.generateDailyDigestHTML(stats);
 
     const mailOptions = {
@@ -82,7 +83,7 @@ export class EmailNotifier {
       html,
     };
 
-    await this.send(mailOptions);
+    return this.send(mailOptions);
   }
 
   /**
@@ -97,8 +98,7 @@ export class EmailNotifier {
     topThreats: Discovery[];
     topOpportunities: Discovery[];
     trends: string[];
-    costSavings: number;
-  }): Promise<void> {
+  }): Promise<DeliveryOutcome> {
     const html = this.generateWeeklyReportHTML(report);
 
     const mailOptions = {
@@ -108,13 +108,13 @@ export class EmailNotifier {
       html,
     };
 
-    await this.send(mailOptions);
+    return this.send(mailOptions);
   }
 
   /**
    * Send critical alert email
    */
-  async sendCriticalAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
+  async sendCriticalAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<DeliveryOutcome> {
     const html = `
 <!DOCTYPE html>
 <html>
@@ -168,7 +168,7 @@ export class EmailNotifier {
       html,
     };
 
-    await this.send(mailOptions);
+    return this.send(mailOptions);
   }
 
   /**
@@ -289,7 +289,6 @@ export class EmailNotifier {
       <p><span class="metric">${report.totalDiscoveries}</span> discoveries analyzed this week</p>
       <p><span class="metric" style="color: #FF0000;">${report.critical}</span> critical competitive threats identified</p>
       <p><span class="metric" style="color: #36A64F;">${report.high}</span> high-value opportunities detected</p>
-      <p><span class="metric" style="color: #4A90E2;">$${report.costSavings.toLocaleString()}</span> in potential cost savings identified</p>
     </div>
     
     <div class="section">
@@ -321,15 +320,16 @@ export class EmailNotifier {
   /**
    * Send email
    */
-  private async send(mailOptions: any): Promise<void> {
+  private async send(mailOptions: any): Promise<DeliveryOutcome> {
     if (!this.transporter) {
       logger.info('⚠️  Email not configured, skipping');
-      return;
+      return 'skipped';
     }
 
     try {
       await this.transporter.sendMail(mailOptions);
       logger.info(`✅ Email sent to ${mailOptions.to}`);
+      return 'sent';
     } catch (error: any) {
       logger.error('❌ Failed to send email:', error.message);
       throw error;
