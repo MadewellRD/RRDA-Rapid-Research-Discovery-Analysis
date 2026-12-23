@@ -994,6 +994,18 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 ---
 
+## DEC-20261223-005
+
+- **RRDA component and decision statement**: DEF-20261222-003. `docker-compose.yml` passes `GITHUB_TOKEN_1`, `GITHUB_TOKEN_2`, `GITHUB_USERNAME_1` and `GITHUB_USERNAME_2` to the `api` service as well as the `scheduler`. Scans driven from the API process (`/api/v1/scanners/:id/test`, `POST /api/v1/admin/scans`, the dashboard Test and Run controls) build the GitHub scanner in the API container and previously always saw no credentials.
+- **Tier and tolerance basis**: Tier 1, Normal. Deployment wiring, reversible, no API contract change. It does expose the GitHub PATs to a second container that already holds the same `.env` values for the scheduler; same trust boundary, same host. Delegating scans to the scheduler instead was the other option in the defect record and is a larger architecture change with a new inter-process contract, not warranted for a four-variable wiring defect.
+- **Framework basis**: ITIL 4 change enablement (normal change); DevOps/SRE change management (smallest blast radius, rollback-first: revert the compose hunk).
+- **Ground truth queried**: DEF-20261222-003 evidence (one-off `api` container `token_len=0`, `scheduler` `token_len=40` from the same `.env`). `docker-compose.yml` on main ce41e8e: the four variables appear under `scheduler` only. As of 2026-12-23.
+- **Action**: Branch `fix/def-003-compose-github-credentials-api`. Four variables added to `api` with the same `${VAR:-}` interpolation. New `src/__tests__/composeCredentials.test.ts` parses the compose file and asserts both services carry identical GitHub credential wiring; it fails on main (api missing `GITHUB_TOKEN_1`) and passes with the change. Live confirmation on the devbox (`docker compose run --rm api` token length, then a dashboard Test on the GitHub scanner) is still required after merge and recreate of the api container.
+- **Reversibility**: Reversible. Revert the PR and recreate the api container.
+- **Owner and review trigger**: Defect sprint thread. Reopens if the API is later changed to delegate scans to the scheduler.
+
+---
+
 ## DEC-20261223-006
 
 - **RRDA component and decision statement**: DEF-20261222-001 addendum (fourth instance). The scheduler startup line `INNOVATION AGENT: every 20 minutes, creative model ...` read `INNOVATION_CREATIVE_MODEL || 'gpt-4o'` directly, so with `LLM_PROVIDER=bitnet` it named a hosted model the process never calls. It now reports the provider and both models from the LLM client itself (`getProvider`, `getDefaultModel`, `getCreativeModel`), so the log and the calls cannot diverge.
@@ -1027,7 +1039,6 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: New env var `LLM_TIMEOUT_SECONDS` (unset, empty, non-numeric or non-positive falls back to 1800; never disables the timeout), applied via the SDK `timeout` option on both providers; documented in `.env.example`. SDK `maxRetries` is deliberately unchanged: with a long timeout a retried timeout can hold a call for up to three timeout periods, so retries remain a follow-up decision. Concurrency is not changed here and stays at one by operating convention.
 - **Reversibility**: Reversible. Revert the PR, or set `LLM_TIMEOUT_SECONDS=600` to restore the previous effective behavior. Note the `openai` provider also moves from the SDK default of 600 s to 1800 s unless overridden.
 - **Owner and review trigger**: PM Desk coordinator. Reopens if the local model or hardware changes (re-measure and adjust the variable), or if a scoring call is seen to hang past the limit in production.
-
 ---
 
 ## DEC-20261223-011
@@ -1065,3 +1076,45 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: In `upgrades-roadmap.md`: UPG-44 moved to Sprint 5 (Sprint 5 now holds UPG-14, 15, 16, 44; Sprint 12 now holds UPG-42, 43, 45, 46, 47, 48). UPG-17, 18, 19 and 21 list UPG-44 as a dependency. The Sprint 5-6 gate gains one line proving the provider works on a local endpoint. Displaced: no item was pushed out. Sprint 5 gains one item inside its half-week, so that sprint carries the schedule risk and Sprint 12 gains one item of slack; no tolerance band exists to measure it against. UPG-17 now owns the additive `discoveries.embedding` migration (previously unowned) and UPG-61 reuses it. Two acceptance criteria that contradicted the schema were corrected as removals of wrong instructions, not scope changes: UPG-17 `correlation_clusters.discovery_ids` is `INT[]` (was `UUID[]`), and UPG-14 extends the existing `deep_analyses` table with integer ids (was a UUID redefinition). Open for UPG-17's audit gate: reconcile `correlation_clusters` with the existing `correlations` table. Tracker rows updated to match.
 - **Reversibility**: Reversible. Edit the roadmap; no code or schema has changed.
 - **Owner and review trigger**: Will. Reopens if Sprint 5 slips by more than its declared half-week, or if the embedding model chosen for the local server changes dimensions.
+
+---
+
+## DEC-20261223-003
+
+- **RRDA component and decision statement**: Sprint 1-2 Gate (Gate 1, scanner layer validated) is closed. Authority: Will, Tier 2, confirmed in the project thread on 2026-12-23 at 04:20 UTC ("Gate 1 can Close"). Recorded, not PM-ratified. The gate closes with one carried risk: the Reddit scanner receives HTTP 403 from upstream.
+- **Tier and tolerance basis**: Tier 2 stage-gate closure (PRINCE2 manage by exception, stage boundary), decided by the project owner. The PM prepared the evidence and did not close the gate itself.
+- **Framework basis**: PRINCE2 stage boundary and gate review; PMBOK 7 risk performance domain (risk accepted, owner and review trigger named); DevOps/SRE change management (acceptance measured on a live stack after the fix, not inferred).
+- **Ground truth queried**: roadmap Sprint 1-2 gate bullets; `main` at c943c11 (PR 78) plus the decision-log addendum at ce41e8e (PR 80); live validation of 2026-12-19 (DEC-20261219-012, evidence under `docs/engineering-spec/evidence/gate1/`); live re-measurement and GitHub validation of 2026-12-23 recorded in the project library file `upgrades/gate1-evidence.md`. As of 2026-12-23.
+- **Evidence per gate bullet**:
+  1. All seven UPG items pass CI. UPG-01 #65 (59ae2f9), UPG-02 #69 (b1b670f), UPG-03 #70 (74c52d7), UPG-05 #71 (027de8f), UPG-06 #68 (ca7989b), UPG-07 #67 (13637a2), UPG-04 #72 (c0bdd82); each merged with Backend and Frontend green. The gate-fixing PR 78 also merged with both green on head 63a701a.
+  2. Four original scanners run through the plugin system. ArXiv and Hacker News pass live. GitHub passes live as of 2026-12-23 03:46 UTC: health check 4985 of 5000 requests remaining (authenticated limit) and a real scan of 30 repos in 4.5 s with a classic token scoped public_repo. Reddit is the carried risk below.
+  3. New scanner added, configured, tested and scheduled through the dashboard. Live run: Save blocked until Test passed, scheduler ran it on cron, rows stored as `rss:<id>`; inline edit, disable and delete with confirmation worked.
+  4. Generic API scanner against a real API. Live: GitHub search API, 2 pages, 10 raw items, 9 stored.
+  5. RSS scanner against a real feed. Live: Node.js releases Atom feed, 10 entries, later runs deduplicated.
+  6. UPG-05 hot reload within 60 s, which the 2026-12-19 run showed failing during the startup scan (DEC-20261219-012 finding F3). Fixed by PR 78 (DEC-20261223-001). Re-measured live on a merge including PR 78: 9.46 s, 27.43 s, 26.94 s, 27.58 s across four trials, all while the initial scan was still scoring, never over the 30 s poll interval.
+- **Carried risk**: Reddit returns HTTP 403 from upstream, reproducible with plain curl, so it is an upstream access question and not a scanner defect. Owner: Will. Review trigger: any change to Reddit's public access terms, or a decision to authenticate or disable the Reddit source. Related and not resolved here: DEC-20261219-012 option on whether a refused upstream should fail the run and degrade scanner health.
+- **Named gaps carried forward**: DNS rebinding residual SSRF risk (audit UB-01); RSS 1.0 (RDF) feeds unsupported; `titleFilter` regex ReDoS bounded only by admin-only access (UB-05); local model throughput on the laptop (about 2.8 tok/s quiet, 0.3 tok/s contended) makes it unfit as a scoring host; defects in DEF-20261222-001 (Configuration view writes 27 keys no runtime code reads, misleading GitHub "no tokens configured" message, GitHub variables not passed to the API container), none of which block the gate.
+- **Action**: Gate 1 closed. Tracker rows UPG-01 to UPG-07 stay done with the gate-closure note. No code change.
+- **Reversibility**: Reversible. A new record reopens the gate.
+- **Owner and review trigger**: Owner Will. Reopens if the Reddit decision changes the scanner status contract, or on any regression of hot-reload latency.
+
+---
+
+## DEC-20261223-007
+
+- **RRDA component and decision statement**: DEF-20261222-001, the Configuration view. Settings become database-authoritative behind a typed registry: `config_overrides` (plain values and AES-256-GCM ciphertext for secrets), `config_audit`, `config_runtime`, a `SettingsService`, and `GET` and `PATCH /api/v1/admin/settings` plus `/history`. Readers (LLM client, notifiers, repo cloner, GitHub scanner, health check) call `getSetting()`. The 27 seeded `config` keys are retired by renaming the table to `config_legacy`; `GET` and `PATCH /api/v1/admin/config` stay as a deprecated, truthful projection.
+- **Tier and tolerance basis**: Tier 2, Exception: public admin API contract and a security-bearing store for secrets. Approved by Will in his own words on 2026-12-23 04:31 UTC ("database and the best encryption"), choosing the database-authoritative option over the registry hybrid the PM recommended. A coordinator ratification earlier in the thread was not treated as approval and the work stayed a draft until his words arrived.
+- **Framework basis**: PRINCE2 manage by exception (Tier 2 routed, executed on the owner's decision); ITIL 4 change enablement (normal change with contract impact, deprecation window for the old endpoints); DevOps/SRE change management (rollback-first: the migration renames rather than drops, `down` restores the table).
+- **Ground truth queried**: the code on main ce41e8e. All 27 seeded keys classified: zero read from the table; 13 had an environment reader of the same name, 3 were misnamed (CORS_ORIGIN, LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL), 3 had no reader (ENABLE_SCHEDULER, ENABLE_AUTO_ANALYSIS, INNOVATION_CYCLE_MINUTES), 8 were superseded by `scanner_configs`. `ENABLE_SCHEDULER` was read nowhere on that main and compose did not pass it, so it cannot have stopped the scheduler container as the defect record states; PR 74 (b0f0eae) later made it a real environment switch, and it is registered here as environment-only. As of 2026-12-23.
+- **Cryptographic choices and why**:
+  1. AES-256-GCM, an authenticated cipher (Node `crypto`, no new dependency). A modified ciphertext fails to open; there is no unauthenticated path.
+  2. HKDF-SHA256 (RFC 5869) derives a fresh subkey per saved secret from the master key, a random 32-byte salt and the setting name. The master key is 256 random bits, not a password, so an extract-and-expand KDF is the correct one; scrypt or Argon2 add cost and no strength. One subkey encrypts one message, so a nonce can never repeat under a key, and the 96-bit nonce is random as well.
+  3. Associated data binds scheme version, key version and setting name. A row copied onto another setting, or relabelled with another key version, fails authentication. Tested.
+  4. The key version is stored with every secret (`kv`), with the scheme version (`v`). Retired keys stay readable as `SETTINGS_MASTER_KEY_V<n>`; saving a secret again seals it under the active key, so rotation needs no migration.
+  5. The master key is environment-only. It cannot live in the database it protects. It is accepted as base64 or hex, must decode to exactly 32 bytes, and is never echoed in an error.
+  6. Secrets are never returned by any endpoint, never written to `config_audit` (a CHECK constraint forbids it), and never appear in the runtime snapshot.
+- **Fail closed**: with a stored secret and no master key, a wrong key, an unknown key version or a failed authentication tag, `loadSettings` throws and both the API and the scheduler exit non-zero at startup. Nothing falls back to the environment value or an empty string. Saving a secret with no master key returns 422 `master_key_missing`. Without stored secrets, startup does not require the key.
+- **Action**: Branch `feat/config-registry`, draft PR. Tests: SecretBox (10), settings and service (15 including fail-closed, plaintext-never-persisted, rollback, view), API and invariants (10 including every registered key has a reader and no retired key returns), openapi route coverage. Compose passes the master key variables to `api` and `scheduler`; `.env.example` removes ENABLE_SCHEDULER and ENABLE_AUTO_ANALYSIS, which nothing reads, and documents the key. Contract for the console: `docs/engineering-spec/settings-contract.md`.
+- **Reversibility**: Reversible with cost. The migration is reversible. Secrets saved through the new path exist only as ciphertext, so reverting the code after saving secrets leaves them unreadable until the code is restored; the environment values still work on the old code.
+- **Named gaps**: rotation job. The format and keyring support rotation, so none of it needs a migration. By hand today: new key as `SETTINGS_MASTER_KEY` with the next `SETTINGS_MASTER_KEY_VERSION`, old key kept as `SETTINGS_MASTER_KEY_V<n>`, restart both processes, save each secret again, drop the old key once `keyVersionsInUse` lists only the new version. A future job must re-seal every row in one transaction, verify each new ciphertext opens before commit, refuse to run if any recorded key version is missing, audit one row per secret with no values, and be idempotent (steps in the contract). Also: the old console's Configuration subtitle (replaced by CON-05); master key escrow (none by design); `readBy` is declared rather than derived. Detail in the contract.
+- **Owner and review trigger**: Will. Reopens if a second master key version is introduced (build the rotation job), or if a setting needs a type the registry cannot express.
