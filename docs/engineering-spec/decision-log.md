@@ -967,3 +967,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: Branch `fix/def-003-compose-github-credentials-api`. Four variables added to `api` with the same `${VAR:-}` interpolation. New `src/__tests__/composeCredentials.test.ts` parses the compose file and asserts both services carry identical GitHub credential wiring; it fails on main (api missing `GITHUB_TOKEN_1`) and passes with the change. Live confirmation on the devbox (`docker compose run --rm api` token length, then a dashboard Test on the GitHub scanner) is still required after merge and recreate of the api container.
 - **Reversibility**: Reversible. Revert the PR and recreate the api container.
 - **Owner and review trigger**: Defect sprint thread. Reopens if the API is later changed to delegate scans to the scheduler.
+
+---
+
+## DEC-20261223-006
+
+- **RRDA component and decision statement**: DEF-20261222-001 addendum (fourth instance). The scheduler startup line `INNOVATION AGENT: every 20 minutes, creative model ...` read `INNOVATION_CREATIVE_MODEL || 'gpt-4o'` directly, so with `LLM_PROVIDER=bitnet` it named a hosted model the process never calls. It now reports the provider and both models from the LLM client itself (`getProvider`, `getDefaultModel`, `getCreativeModel`), so the log and the calls cannot diverge.
+- **Tier and tolerance basis**: Tier 0, Standard. One log line, no behavior, contract or dependency change; `getProvider` is newly exported from `src/llm/client.ts` and nothing else in that module changed. Logged here, PR opened for CI. Reversible.
+- **Framework basis**: ITIL 4 change enablement (standard change); DevOps/SRE change management (observability must reflect the running configuration).
+- **Ground truth queried**: DEF-20261222-001 addendum (live stack 2026-12-23 03:54:02 UTC: line said gpt-4o while `LLM_PROVIDER=bitnet`, `BITNET_MODEL=nemotron-3.5-bolt-e4b`). `src/llm/client.ts` on main ce41e8e: both model getters return `BITNET_MODEL` on the local provider. As of 2026-12-23.
+- **Action**: Branch `fix/def-004-startup-line-model`. New test sets the local and hosted configurations and asserts the exact startup line for each; it fails on main and passes here. `tsc` clean, scheduler suite 24 tests pass. This fixes one instance only; the Configuration view defect (DEC-20261223-007) is separate and awaits a decision.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: Defect sprint thread. Reopens if another log line is found naming a configuration value instead of the one in use.
