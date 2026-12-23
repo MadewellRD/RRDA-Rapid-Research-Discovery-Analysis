@@ -4,6 +4,7 @@ dotenv.config();
 import logger from '../logger.js';
 import { InnovationScheduler } from './InnovationScheduler.js';
 import { isSchedulerEnabled } from './enabled.js';
+import { startSettings, exitOnSettingsFailure } from '../config/bootstrap.js';
 
 /**
  * Scheduler process entry point (npm run start:scheduler). The scheduler
@@ -15,6 +16,9 @@ async function main() {
     logger.info('ENABLE_SCHEDULER is disabled; scheduler process exiting without scheduling scans.');
     return;
   }
+
+  // Database settings first; a secret that cannot be decrypted stops the process (fail closed).
+  await startSettings('scheduler').catch(exitOnSettingsFailure);
 
   const scheduler = new InnovationScheduler();
 

@@ -254,7 +254,7 @@ RRDA uses two model slots:
 - **Default model** (`LLM_DEFAULT_MODEL`, default `gpt-4o-mini`) — used for domain scoring, classification, and thematic clustering. High-volume, cost-sensitive.
 - **Creative model** (`LLM_CREATIVE_MODEL`, default `gpt-4o`) — used for the Innovation Agent's synthesis pass. Low-volume, quality-sensitive.
 
-To use a local inference server instead of OpenAI, set `LLM_PROVIDER=bitnet` and point `BITNET_BASE_URL` at any OpenAI-compatible endpoint (BitNet, Ollama, LM Studio, etc.). The embeddings API (`text-embedding-3-small`) still falls back to OpenAI for pgvector duplicate detection if no local embedding endpoint is available — the system degrades gracefully to a capped LLM string comparison if embeddings fail.
+To use a local inference server instead of OpenAI, set `LLM_PROVIDER=bitnet` and point `BITNET_BASE_URL` at any OpenAI-compatible endpoint (BitNet, Ollama, LM Studio, etc.). Embeddings (`text-embedding-3-small`, 1536 dimensions) are requested from the same endpoint as chat. In `bitnet` mode that is your local server, and there is no fallback to OpenAI. If it does not serve that embedding model, the Innovation Agent degrades to a capped LLM string comparison against the 10 most recent proposals.
 
 ### DB-backed runtime config
 
@@ -270,7 +270,7 @@ All endpoints return JSON. Admin endpoints require `x-api-key: <API_KEY>` or `Au
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` | Service health — database and LLM status |
+| `GET` | `/health` | Configuration check: the database answers `SELECT 1`, and the LLM is reported `ready` when `LLM_PROVIDER=bitnet` or `OPENAI_API_KEY` is set. It does not contact the LLM server and says nothing about the scheduler process. |
 | `GET` | `/api/v1/stats` | Counts by intelligence level, active jobs, last discovery timestamp |
 | `GET` | `/api/v1/discoveries` | Paginated discovery list. Query params: `page`, `limit` (max 100), `level`, `source`, `query` (title/description search) |
 | `GET` | `/api/v1/discoveries/:id` | Single discovery with attached deep analysis if available |

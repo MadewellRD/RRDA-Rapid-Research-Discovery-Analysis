@@ -115,8 +115,24 @@ function resolveDeps(deps: Partial<SchedulerDeps>): SchedulerDeps {
   };
 }
 
+/** G-12: an item the model keeps failing on is retried after 15 minutes, then 30, 60 ... capped at 24 hours. */
+export const ASSESSMENT_RETRY_BASE_MS = 15 * 60_000;
+export const ASSESSMENT_RETRY_MAX_MS = 24 * 60 * 60_000;
+
+interface AssessmentFailure {
+  failures: number;
+  retryAt: number;
+}
+
 export class InnovationScheduler {
   private readonly deps: SchedulerDeps;
+
+  /**
+   * Assessment failures keyed by source|url. In memory only: a restart clears it,
+   * which costs at most one extra attempt per failing item. Without it a reply the
+   * model cannot get right is re-sent (up to two LLM calls) on every scan.
+   */
+  private readonly assessmentFailures = new Map<string, AssessmentFailure>();
 
   /** Cron tasks for scanners, keyed by scanner id. */
   private readonly scannerTasks = new Map<string, ScheduledTask>();
@@ -359,7 +375,23 @@ export class InnovationScheduler {
         );
         if (existing.rows.length > 0) continue;
 
-        const assessment: IntelligenceLevel = await this.deps.core.assessIntelligence(discovery);
+        const failureKey = `${discovery.source}|${discovery.url}`;
+        const failure = this.assessmentFailures.get(failureKey);
+        if (failure && Date.now() < failure.retryAt) {
+          logger.info(`[SCAN] [${scannerId}] skipping "${discovery.title}": assessment failed ${failure.failures}x, retry after ${new Date(failure.retryAt).toISOString()}`);
+          continue;
+        }
+
+        let assessment: IntelligenceLevel;
+        try {
+          assessment = await this.deps.core.assessIntelligence(discovery);
+        } catch (err) {
+          const failures = (failure?.failures ?? 0) + 1;
+          const delay = Math.min(ASSESSMENT_RETRY_BASE_MS * 2 ** (failures - 1), ASSESSMENT_RETRY_MAX_MS);
+          this.assessmentFailures.set(failureKey, { failures, retryAt: Date.now() + delay });
+          throw err;
+        }
+        this.assessmentFailures.delete(failureKey);
         await this.deps.core.storeDiscovery(discovery, assessment);
         this.stats.totalDiscoveries++;
 
