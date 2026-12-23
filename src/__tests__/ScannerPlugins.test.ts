@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createScanner, getKind, listKinds, InvalidScannerConfigError, UnknownScannerKindError } from '../scanners/ScannerFactory.js';
-import { GitHubScanner, githubDefaultRecord } from '../scanners/GitHubScanner.js';
+import { GitHubScanner, githubDefaultRecord, buildTrendingQuery, TRENDING_MIN_STARS } from '../scanners/GitHubScanner.js';
 import { HackerNewsScanner, hackerNewsDefaultRecord } from '../scanners/HackerNewsScanner.js';
 import { RedditScanner, redditDefaultRecord } from '../scanners/RedditScanner.js';
 import { ArxivScanner, arxivDefaultRecord } from '../scanners/ArxivScanner.js';
@@ -105,9 +105,41 @@ describe('ScannerPlugin.scan() drives the existing scan methods from config (UPG
     const trending = vi.spyOn(scanner, 'scanTrending').mockResolvedValue([{ source: 'github_trending', url: 'u1', title: 't1' }]);
     const search = vi.spyOn(scanner, 'searchByKeywords').mockResolvedValue([{ source: 'github_search', url: 'u2', title: 't2' }]);
     const result = await scanner.scan();
-    expect(trending).toHaveBeenCalledWith({ languages: ['rust'], since: 'weekly' });
+    expect(trending).toHaveBeenCalledWith({ languages: ['rust'], since: 'weekly', minStars: 25 });
     expect(search).toHaveBeenCalledWith(['mcp'], 25);
     expect(result.map((d) => d.url)).toEqual(['u1', 'u2']);
+  });
+
+  describe('GitHub trending honours the since and minStars settings (G-19)', () => {
+    const now = new Date('2026-12-23T10:00:00Z');
+
+    it('maps daily, weekly and monthly to a 1, 7 and 30 day creation window', () => {
+      expect(buildTrendingQuery('rust', 'daily', 0, now)).toContain('created:>2026-12-22');
+      expect(buildTrendingQuery('rust', 'weekly', 0, now)).toContain('created:>2026-12-16');
+      expect(buildTrendingQuery('rust', 'monthly', 0, now)).toContain('created:>2026-11-23');
+    });
+
+    it('keeps the 50 star floor unless minStars raises it', () => {
+      expect(TRENDING_MIN_STARS).toBe(50);
+      expect(buildTrendingQuery('go', 'weekly', 10, now)).toContain('stars:>50');
+      expect(buildTrendingQuery('go', 'weekly', 200, now)).toContain('stars:>200');
+    });
+
+    it('puts the language in the query and defaults to the schema default of daily', () => {
+      expect(buildTrendingQuery('typescript', undefined, undefined, now)).toBe('language:typescript created:>2026-12-22 stars:>50');
+    });
+
+    it('scanTrending sends the configured window to the search API', async () => {
+      vi.stubEnv('GITHUB_TOKEN_1', 'test-token');
+      const scanner = new GitHubScanner({ ...githubDefaultRecord, config: { ...githubDefaultRecord.config, since: 'monthly' } });
+      const repos = vi.fn().mockResolvedValue({ data: { items: [] } });
+      (scanner as unknown as { octokit: unknown }).octokit = { search: { repos } };
+      await scanner.scanTrending({ languages: ['rust'], since: 'monthly' });
+      const q = repos.mock.calls[0][0].q as string;
+      const from = new Date();
+      from.setUTCDate(from.getUTCDate() - 30);
+      expect(q).toContain(`created:>${from.toISOString().split('T')[0]}`);
+    });
   });
 
   it('GitHub: no keyword pass when keywords are empty (built-in default)', async () => {

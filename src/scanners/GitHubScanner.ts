@@ -34,11 +34,36 @@ export interface GitHubScanConfig {
   trending?: {
     languages?: string[];
     since?: 'daily' | 'weekly' | 'monthly';
+    /** Raises the trending star floor above TRENDING_MIN_STARS; never lowers it. */
+    minStars?: number;
   };
   search?: {
     keywords: string[];
     minStars?: number;
   };
+}
+
+/** Window for "trending": repositories created within this many days. */
+const SINCE_DAYS = { daily: 1, weekly: 7, monthly: 30 } as const;
+
+/** Star floor for the trending pass (the value that was hardcoded before G-19). */
+export const TRENDING_MIN_STARS = 50;
+
+/**
+ * G-19: builds the trending search query from the scanner's settings. Before
+ * this the `since` setting was validated and editable but ignored, and the window
+ * was always 7 days.
+ */
+export function buildTrendingQuery(
+  language: string,
+  since: 'daily' | 'weekly' | 'monthly' = 'daily',
+  minStars: number = 0,
+  now: Date = new Date()
+): string {
+  const from = new Date(now.getTime());
+  from.setUTCDate(from.getUTCDate() - SINCE_DAYS[since]);
+  const floor = Math.max(TRENDING_MIN_STARS, minStars);
+  return [`language:${language}`, `created:>${from.toISOString().split('T')[0]}`, `stars:>${floor}`].join(' ');
 }
 
 /**
@@ -104,7 +129,7 @@ export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
    */
   async scan(): Promise<Discovery[]> {
     const settings = this.settings;
-    const discoveries = await this.scanTrending({ languages: settings.languages, since: settings.since });
+    const discoveries = await this.scanTrending({ languages: settings.languages, since: settings.since, minStars: settings.minStars });
     if (settings.keywords.length > 0) {
       discoveries.push(...(await this.searchByKeywords(settings.keywords, settings.minStars)));
     }
@@ -179,14 +204,7 @@ export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
     // as a proxy for trending
     for (const language of languages) {
       try {
-        const sevenDaysAgo = new Date();
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-        const query = [
-          `language:${language}`,
-          `created:>${sevenDaysAgo.toISOString().split('T')[0]}`,
-          'stars:>50', // Minimum threshold
-        ].join(' ');
+        const query = buildTrendingQuery(language, config.since, config.minStars);
 
         const { data } = await this.octokit.search.repos({
           q: query,
