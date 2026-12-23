@@ -10,7 +10,7 @@ export const DEFAULT_LLM_TIMEOUT_SECONDS = 1800;
 /** setTimeout fires immediately above 2^31-1 ms (~24.8 days); clamp so a huge value cannot do that. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-function getProvider(): string {
+export function getProvider(): string {
   return process.env.LLM_PROVIDER || 'openai';
 }
 

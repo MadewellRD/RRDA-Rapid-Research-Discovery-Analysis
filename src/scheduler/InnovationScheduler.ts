@@ -4,6 +4,7 @@ import logger from '../logger.js';
 import { RDACore } from '../core/RDACore.js';
 import { InnovationAgent } from '../agents/InnovationAgent.js';
 import { AlertOrchestrator } from '../notifiers/AlertOrchestrator.js';
+import { getCreativeModel, getDefaultModel, getProvider } from '../llm/client.js';
 import { getPool, closePool } from '../database/pool.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 import { DEFAULT_SCANNER_CONFIG_POLL_MS, ScannerRegistry } from '../scanners/ScannerRegistry.js';
@@ -177,7 +178,8 @@ export class InnovationScheduler {
     for (const scanner of this.registry.list()) {
       logger.info(`   [${scanner.id}] ${scanner.name}  ${scanner.enabled ? scanner.schedule : 'disabled'}`);
     }
-    logger.info(`INNOVATION AGENT: every 20 minutes, creative model ${process.env.INNOVATION_CREATIVE_MODEL || 'gpt-4o'}`);
+    // DEF-20261222-001 addendum: report the models the LLM client will actually call.
+    logger.info(`INNOVATION AGENT: every 20 minutes, provider ${getProvider()}, scoring model ${getDefaultModel()}, creative model ${getCreativeModel()}`);
 
     for (const scanner of enabled) {
       this.scheduleScanner(scanner);
