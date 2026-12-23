@@ -51,7 +51,7 @@ It is not a news aggregator. It is an autonomous product manager that reads the 
 
 RRDA runs three concurrent loops:
 
-**1. Scan loop** — four scanners run on configurable cron schedules and pull raw signals from public sources. Each signal passes through a domain relevance filter (checking against ~60 keywords covering AI, devtools, infrastructure, enterprise) before any LLM call is made. This keeps token costs near zero for off-topic noise.
+**1. Scan loop** — scanners run on configurable cron schedules and pull raw signals from public sources. They are rows in the `scanner_configs` table, seeded with GitHub, Hacker News, Reddit and ArXiv, and can be added, changed or removed at runtime. Each signal passes through a domain relevance filter (checking against ~60 keywords covering AI, devtools, infrastructure, enterprise) before any LLM call is made. This keeps token costs near zero for off-topic noise.
 
 **2. Assessment loop** — signals that pass the domain filter are sent to the LLM for scoring. Each discovery receives a threat score (0–10), an opportunity score (0–10), and an intelligence classification: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or `NOISE`. HIGH and CRITICAL GitHub repositories are queued for deep analysis — the system clones the repo, counts lines of code by language, identifies architecture patterns and framework dependencies, and generates a competitive summary.
 
@@ -65,6 +65,9 @@ RRDA runs three concurrent loops:
 ┌────────────────────────────────────────────────────────┐
 │                    InnovationScheduler                 │
 │                                                        │
+│  Scanners are rows in scanner_configs, polled about    │
+│  every 30 s. Add, change or remove one, no restart.    │
+│  Seeded defaults:                                      │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────┐  │
 │  │  GitHub  │  │    HN    │  │  Reddit  │  │ ArXiv  │  │
 │  │  15 min  │  │   1 hr   │  │   6 hr   │  │ daily  │  │
@@ -427,8 +430,6 @@ src/
   database/
     pool.ts                  Shared PG connection pool
     schema.sql               Historical schema reference (superseded by migrations/ -- GL-12)
-migrations/
-  *.cjs                      node-pg-migrate migration files -- authoritative schema source
   llm/
     client.ts                LLM client factory — OpenAI or local BitNet
   notifiers/
@@ -452,6 +453,9 @@ migrations/
     index.ts                 HTTP server entrypoint
   types/
     index.ts                 Shared TypeScript interfaces
+
+migrations/
+  *.cjs                      node-pg-migrate migration files -- authoritative schema source
 
 dashboard/
   src/
