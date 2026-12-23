@@ -230,6 +230,44 @@ describe('InnovationScheduler dynamic scheduling and hot reload (UPG-05)', () =>
     expect(hnScan).toHaveBeenCalledTimes(2);
   });
 
+  it('picks up a scanner added while the initial startup scan is still running (DEC-20261223-001)', async () => {
+    vi.useFakeTimers();
+    const h = harness([hackerNewsDefaultRecord]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const innovation = h.deps.innovation!.run as ReturnType<typeof vi.fn>;
+    innovation.mockImplementation(async () => {
+      await gate;
+      return null;
+    });
+    const started = h.scheduler.start({ runInitial: true });
+    await vi.advanceTimersByTimeAsync(0);
+    h.source.records = [hackerNewsDefaultRecord, { ...arxivDefaultRecord, schedule: '15 2 * * *' }];
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.scheduler.scheduledScannerIds()).toEqual(['arxiv', 'hackernews']);
+    release();
+    await started;
+    await h.scheduler.shutdown();
+  });
+
+  it('skips an overlapping innovation cycle', async () => {
+    const h = harness([]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const run = h.deps.innovation!.run as ReturnType<typeof vi.fn>;
+    run.mockImplementation(async () => {
+      await gate;
+      return null;
+    });
+    const first = h.scheduler.runInnovationCycle();
+    await h.scheduler.runInnovationCycle();
+    expect(run).toHaveBeenCalledTimes(1);
+    release();
+    await first;
+    await h.scheduler.runInnovationCycle();
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('a run in flight during a config update finishes; the replaced instance does not double-run', async () => {
     vi.useFakeTimers();
     const h = harness([hackerNewsDefaultRecord]);

@@ -955,3 +955,27 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Reversibility**: Reversible. Validation only; the environment was throwaway and is gone, and this record is additive.
 - **Owner and review trigger**: Owner Will for Gate 1 closure. Reopens when Will decides the three Decisions Needed below, when a GitHub token is supplied for a GitHub re-run, or on any change to `InnovationScheduler.start()` ordering.
 - **Decisions needed (Tier 2, not ratified)**: (1) Close Gate 1 as-is, close it conditionally, or hold. Recommendation: hold closure for F3 only; it is the one acceptance defect against a written criterion (UPG-05 hot reload within 60 s) and the fix is small (arm the watch before the initial scan, or run the initial scan without awaiting it). Options in order of quality: fix F3 on a new UPG item and re-measure, then close; close now and carry F3 as a named risk; waive. Cost of no decision: Sprint 3-4 starts with a known acceptance miss unrecorded as accepted. (2) GitHub bullet: supply a `GITHUB_TOKEN_1` for a live re-run (best), or accept the plugin-path evidence and the clean "No GitHub tokens configured" health message. (3) F2 and Reddit: decide whether a refused or empty upstream should fail the run and degrade health (recommended, small change, touches scanner status semantics), and whether Reddit gets authenticated API access or is disabled until it does.
+
+---
+
+## DEC-20261223-001
+
+- **RRDA component and decision statement**: Scheduler startup ordering. Cron schedules, the `scanner_configs` watch and the system tasks go live before the initial scan and first innovation cycle, so a scanner saved during the startup scan is picked up within the poll interval. Closes the Gate 1 defect recorded in DEC-20261219-012.
+- **Tier and tolerance basis**: Tier 1, Normal. Internal runtime behavior inside the UPG-05 acceptance (60 s hot reload), reversible, no API contract, license or external-source surface touched. Closing the gate with the defect carried as a risk was the lesser path and was not taken.
+- **Framework basis**: DevOps/SRE change management (fix the failing acceptance rather than accept it as risk; overlap made safe by existing per-scanner mutex plus a new innovation-cycle guard); Scrum Guide (Definition of Done for UPG-05 not met until the bound holds); PRINCE2 stage boundary (Gate 1 stays open until re-measured).
+- **Ground truth queried**: DEC-20261219-012 evidence (startup scan 99 s, pickup of a scanner saved in that window up to 56.6 s and unbounded in principle); `InnovationScheduler.start()` on main c0bdd82. Unit suite 23 files / 258 tests pass before this change; regression tests fail on the old ordering and pass on the new. As of 2026-12-23.
+- **Action**: Branch `upg/scheduler-watch-before-scan`. `start()` reordered; `runInnovationCycle()` skips an overlapping run; 2 new tests. Live re-measurement of the 60 s bound on a real stack is still required before Gate 1 closes.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if live re-measurement exceeds 60 s.
+
+---
+
+## DEC-20261223-002
+
+- **RRDA component and decision statement**: Addendum to DEC-20261223-001 (PR 78, merged as c943c11). The PR carried two further changes beyond the scheduler ordering fix, each with its own reason: (1) vitest `testTimeout` and `hookTimeout` raised to 30 s in the backend and dashboard configs because cold server imports and jsdom form tests exceeded 10 s and 5 s on the shared self-hosted runner; (2) dashboard dev dependency `jsdom` 25 to 29.1.1 because new high advisory GHSA-wp8c-jm64-5g84 (parse5 denial of service) failed the `npm audit --audit-level=high` gate.
+- **Tier and tolerance basis**: Tier 1, Normal. Test configuration and a test-only dependency major, both reversible, no shipped code or contract touched.
+- **Framework basis**: ITIL 4 change enablement (each change recorded separately); DevOps/SRE change management (fix the root cause of red CI, never skip or quarantine tests; the audit gate was not relaxed).
+- **Ground truth queried**: CI logs for PR 78 runs 51231525007 and 51233596875 and 51236515090; `npm audit` before and after (2 high, then 0); dashboard `npm test` 31 passed on jsdom 29.1.1; backend 258 passed. As of 2026-12-23.
+- **Action**: Recorded after merge; PR 78 body updated to name both changes. Supersedes nothing; DEC-20261223-001 stays as written.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if CI timeouts recur above 30 s or jsdom 29 breaks a dashboard test.
