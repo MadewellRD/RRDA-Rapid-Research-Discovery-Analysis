@@ -20,7 +20,6 @@
     "format:check": "prettier --check \"**/*.{ts,json,md}\"",
     "scan:github": "tsx src/scanners/run.ts github",
     "scan:hn": "tsx src/scanners/run.ts hn",
-    "scan:reddit": "tsx src/scanners/run.ts reddit",
     "scan:arxiv": "tsx src/scanners/run.ts arxiv",
     "scan:all": "tsx src/scanners/run.ts all",
     "alerts:test": "tsx src/scripts/test-alerts.ts",
