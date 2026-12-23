@@ -34,11 +34,14 @@ export interface ProjectProposal {
   reasoning: string;
   status: 'proposed' | 'in_review' | 'accepted' | 'archived';
   createdAt?: Date;
+  /** The discoveries the agent was shown when it wrote this proposal, with the cluster each sat in. */
+  evidence?: Array<{ discoveryId: number; theme: string }>;
 }
 
 interface DiscoveryCluster {
   theme: string;
   discoveries: Array<{
+    id: number;
     title: string;
     description: string;
     source: string;
@@ -47,6 +50,17 @@ interface DiscoveryCluster {
     url: string;
   }>;
   trendSignal: string;
+}
+
+/** Each discovery the clusters contain, once, under the first theme it appeared in. */
+export function evidenceFromClusters(clusters: DiscoveryCluster[]): Array<{ discoveryId: number; theme: string }> {
+  const seen = new Map<number, string>();
+  for (const cluster of clusters) {
+    for (const d of cluster.discoveries) {
+      if (Number.isInteger(d.id) && !seen.has(d.id)) seen.set(d.id, cluster.theme || 'unthemed');
+    }
+  }
+  return [...seen].map(([discoveryId, theme]) => ({ discoveryId, theme }));
 }
 
 // ─── Agent ──────────────────────────────────────────────────────────
@@ -201,6 +215,7 @@ Return ONLY valid JSON — no markdown, no backticks:
       discoveries: (cluster.discoveryIndices || [])
         .filter((i: number) => i < discoveries.length)
         .map((i: number) => ({
+          id: discoveries[i].id,
           title: discoveries[i].title,
           description: discoveries[i].description || discoveries[i].summary || '',
           source: discoveries[i].source,
@@ -281,6 +296,7 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
     }
 
     return {
+      evidence: evidenceFromClusters(clusters),
       name: parsed.name,
       concept: parsed.concept,
       problemStatement: parsed.problemStatement,
@@ -370,12 +386,22 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
     const pool = getPool();
     const embedding = await this.embedText(`${proposal.name}: ${proposal.concept}`);
 
+    const evidence = proposal.evidence ?? [];
+    // One statement, so the proposal and its evidence are stored together or not at all.
     const result = await pool.query(
-      `INSERT INTO innovation_proposals
-         (name, concept, problem_statement, inspiration_sources, target_users,
-          capabilities, novelty_score, reasoning, status, concept_embedding)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING id`,
+      `WITH p AS (
+         INSERT INTO innovation_proposals
+           (name, concept, problem_statement, inspiration_sources, target_users,
+            capabilities, novelty_score, reasoning, status, concept_embedding)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING id
+       ), link AS (
+         INSERT INTO proposal_discoveries (proposal_id, discovery_id, cluster_theme)
+         SELECT p.id, e.discovery_id, e.theme
+         FROM p, unnest($11::int[], $12::text[]) AS e(discovery_id, theme)
+         ON CONFLICT DO NOTHING
+       )
+       SELECT id FROM p`,
       [
         proposal.name,
         proposal.concept,
@@ -387,6 +413,8 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
         proposal.reasoning,
         proposal.status,
         embedding ? `[${embedding.join(',')}]` : null,
+        evidence.map((e) => e.discoveryId),
+        evidence.map((e) => e.theme.slice(0, 200)),
       ]
     );
     return result.rows[0].id;

@@ -32,7 +32,13 @@ Event table. The decision package named `discovery_mark_events`; the table is `d
 
 C-12 proposal lifecycle. `PATCH /api/v1/admin/proposals/{id}` with `{ status, note? }` where status is `in_review`, `accepted` or `archived` and note is at most 500 characters. The state machine is proposed to in_review or archived, in_review to accepted or archived, accepted to archived; archived is terminal. Anything else is a 409 `{ error, status, allowedTransitions }`; a missing id is a 404. The row is locked (`SELECT ... FOR UPDATE`), updated and an event appended in one transaction. A repeated move is a 409 and writes no event, because the current status no longer allows it. Reads: `GET /api/v1/proposals/{id}` adds `allowedTransitions` and `events` (`previousStatus`, `newStatus`, `note`, `createdAt`); `GET /api/v1/proposals` gains `status`, `order` and `limit` (1 to 100) and keeps its default of the newest 20 as a bare array. Event table `proposal_events` is append-only: a trigger refuses UPDATE and DELETE.
 
-Not in this stage: the link from a proposal to the discoveries it was built from (the table stores that as free text), and any record of agent cycles that produced no proposal. Both need schema rulings and are named gaps.
+Not in this stage: any record of agent cycles that produced no proposal, and the keyword-filter drop count (stage 4).
+
+## Stage 3 addendum: evidence and stored assessments (G-04, G-05)
+
+`GET /api/v1/proposals` and `GET /api/v1/proposals/{id}` gain `evidence_count` and `evidence`: the discoveries the Innovation Agent was shown when it wrote the proposal (`id`, `title`, `url`, `source`, `level`, `threat`, `opportunity`, `theme`). The list returns at most 10, highest threat first; the single read returns all. They come from the new `proposal_discoveries` table, written in the same statement as the proposal. This is the evidence the agent had, not a claim about which signals the model used. A proposal written before the table has `evidence: []` and `evidence_count: 0`; its free-text `inspiration_sources` is all there is, and the console says so. Existing fields and the default list shape are unchanged.
+
+`GET /api/v1/discoveries` rows gain `reasoning`, `recommended_action`, `should_analyze_deep`, `assessed_model` and `assessed_at` (stored by G-05; null for rows scored before it). They were already on the single read.
 
 ## Named gaps
 

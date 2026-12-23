@@ -328,6 +328,7 @@ export function createApp(appDeps: AppDeps = {}) {
     const result = await pool.query(
       `SELECT id, source, url, title, description, stars, forks, upvotes, comments,
               discovered_at, intelligence_level, threat_score, opportunity_score, status,
+              reasoning, recommended_action, should_analyze_deep, assessed_model, assessed_at,
               m.state AS mark
        FROM discoveries
        ${markJoin}
