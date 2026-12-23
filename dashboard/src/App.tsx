@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from './apiBase';
 import { ScannersPanel } from './scanners/ScannersPanel';
+import { scannerApi, type ScannerSummary } from './scanners/api';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -583,9 +584,13 @@ function ProposalsView({ apiKey }: { apiKey: string }) {
 
 // ─── Operations view ──────────────────────────────────────────────────────────
 
+/** How often the Operations view refreshes while a job is queued or running. */
+const JOB_POLL_MS = 3000;
+
 function OperationsView({ apiKey }: { apiKey: string }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [sources, setSources] = useState<SourceStatus[]>([]);
+  const [scanners, setScanners] = useState<ScannerSummary[]>([]);
   const [scanning, setScanning] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -601,6 +606,25 @@ function OperationsView({ apiKey }: { apiKey: string }) {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // G-16: the trigger buttons come from the configured scanners (built-in and
+  // operator-defined), not a fixed list. The list is an admin read, so it needs the key.
+  useEffect(() => {
+    if (!apiKey) { setScanners([]); return; }
+    let cancelled = false;
+    scannerApi(apiKey).list()
+      .then((list) => { if (!cancelled) setScanners(list); })
+      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load scanners'); });
+    return () => { cancelled = true; };
+  }, [apiKey]);
+
+  // G-16: poll while any job is queued or running so status updates without a manual refresh.
+  const hasActiveJob = jobs.some((j) => j.status === 'queued' || j.status === 'running');
+  useEffect(() => {
+    if (!hasActiveJob) return;
+    const timer = setInterval(() => { void load(); }, JOB_POLL_MS);
+    return () => clearInterval(timer);
+  }, [hasActiveJob, load]);
 
   const triggerScan = async (source: string) => {
     if (!apiKey) { setError('API key required — set it in Configuration.'); return; }
@@ -631,15 +655,19 @@ function OperationsView({ apiKey }: { apiKey: string }) {
           <div className="card">
             <div className="card-head">Trigger scan</div>
             <div className="scan-grid">
-              {(['github', 'hackernews', 'reddit', 'arxiv'] as const).map((src) => (
+              {scanners.length === 0 && (
+                <p className="empty">{apiKey ? 'No scanners configured.' : 'Set the admin API key to list scanners.'}</p>
+              )}
+              {scanners.map((sc) => (
                 <button
-                  key={src}
-                  className={`scan-btn ${scanning === src ? 'loading' : ''}`}
+                  key={sc.id}
+                  className={`scan-btn ${scanning === sc.id ? 'loading' : ''}`}
                   disabled={!!scanning}
-                  onClick={() => void triggerScan(src)}
+                  title={sc.enabled ? undefined : 'Disabled for scheduled runs; a manual scan still runs it'}
+                  onClick={() => void triggerScan(sc.id)}
                 >
                   <i className="ti ti-player-play" aria-hidden="true" />
-                  {scanning === src ? 'Running…' : src}
+                  {scanning === sc.id ? 'Running…' : sc.name || sc.id}
                 </button>
               ))}
             </div>

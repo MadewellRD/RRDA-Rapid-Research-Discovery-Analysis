@@ -107,7 +107,7 @@ RRDA runs three concurrent loops:
 
 - The domain filter runs before every LLM call. GitHub trending alone can surface hundreds of repositories per scan; without filtering, the LLM cost scales linearly with source volume. With filtering, 80–90% of off-topic results are dropped for free.
 - The LLM abstraction layer supports both OpenAI and any local OpenAI-compatible server (BitNet, Ollama, etc.). High-volume clustering tasks can run on a free local model; creative synthesis uses a paid, more capable model. The mix is configurable per-model in the config table.
-- Job state is persisted in Postgres (`scan_jobs` table), not in memory. The API can be scaled horizontally without losing job history.
+- Job state is persisted in Postgres (`scan_jobs` table), not in memory, so job history survives restarts. Manual scans run inside the API process, so run one API instance: on startup any job still `queued` or `running` is marked `failed` as interrupted.
 - The Innovation Agent's duplicate check uses pgvector cosine similarity on `text-embedding-3-small` embeddings. This replaces an earlier approach that appended all recent proposals into a context string — a pattern that would eventually blow the context window and cost significant tokens at scale.
 - All runtime configuration is stored in a `config` Postgres table and is editable live via the dashboard. No restart is required for scheduler interval or scanner toggle changes.
 
