@@ -1039,7 +1039,6 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: New env var `LLM_TIMEOUT_SECONDS` (unset, empty, non-numeric or non-positive falls back to 1800; never disables the timeout), applied via the SDK `timeout` option on both providers; documented in `.env.example`. SDK `maxRetries` is deliberately unchanged: with a long timeout a retried timeout can hold a call for up to three timeout periods, so retries remain a follow-up decision. Concurrency is not changed here and stays at one by operating convention.
 - **Reversibility**: Reversible. Revert the PR, or set `LLM_TIMEOUT_SECONDS=600` to restore the previous effective behavior. Note the `openai` provider also moves from the SDK default of 600 s to 1800 s unless overridden.
 - **Owner and review trigger**: PM Desk coordinator. Reopens if the local model or hardware changes (re-measure and adjust the variable), or if a scoring call is seen to hang past the limit in production.
-
 ---
 
 ## DEC-20261223-011
@@ -1052,6 +1051,27 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Reversibility**: Reversible. Revert the PR. Reverting reintroduces the vulnerability.
 - **Dependency**: G-01 (scheduled deep analysis) must not land before this change. Recorded in the gap register.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens if any other code path spawns a process from stored or scanner-supplied text, or before G-01 merges.
+
+---
+
+## DEC-20261223-003
+
+- **RRDA component and decision statement**: Sprint 1-2 Gate (Gate 1, scanner layer validated) is closed. Authority: Will, Tier 2, confirmed in the project thread on 2026-12-23 at 04:20 UTC ("Gate 1 can Close"). Recorded, not PM-ratified. The gate closes with one carried risk: the Reddit scanner receives HTTP 403 from upstream.
+- **Tier and tolerance basis**: Tier 2 stage-gate closure (PRINCE2 manage by exception, stage boundary), decided by the project owner. The PM prepared the evidence and did not close the gate itself.
+- **Framework basis**: PRINCE2 stage boundary and gate review; PMBOK 7 risk performance domain (risk accepted, owner and review trigger named); DevOps/SRE change management (acceptance measured on a live stack after the fix, not inferred).
+- **Ground truth queried**: roadmap Sprint 1-2 gate bullets; `main` at c943c11 (PR 78) plus the decision-log addendum at ce41e8e (PR 80); live validation of 2026-12-19 (DEC-20261219-012, evidence under `docs/engineering-spec/evidence/gate1/`); live re-measurement and GitHub validation of 2026-12-23 recorded in the project library file `upgrades/gate1-evidence.md`. As of 2026-12-23.
+- **Evidence per gate bullet**:
+  1. All seven UPG items pass CI. UPG-01 #65 (59ae2f9), UPG-02 #69 (b1b670f), UPG-03 #70 (74c52d7), UPG-05 #71 (027de8f), UPG-06 #68 (ca7989b), UPG-07 #67 (13637a2), UPG-04 #72 (c0bdd82); each merged with Backend and Frontend green. The gate-fixing PR 78 also merged with both green on head 63a701a.
+  2. Four original scanners run through the plugin system. ArXiv and Hacker News pass live. GitHub passes live as of 2026-12-23 03:46 UTC: health check 4985 of 5000 requests remaining (authenticated limit) and a real scan of 30 repos in 4.5 s with a classic token scoped public_repo. Reddit is the carried risk below.
+  3. New scanner added, configured, tested and scheduled through the dashboard. Live run: Save blocked until Test passed, scheduler ran it on cron, rows stored as `rss:<id>`; inline edit, disable and delete with confirmation worked.
+  4. Generic API scanner against a real API. Live: GitHub search API, 2 pages, 10 raw items, 9 stored.
+  5. RSS scanner against a real feed. Live: Node.js releases Atom feed, 10 entries, later runs deduplicated.
+  6. UPG-05 hot reload within 60 s, which the 2026-12-19 run showed failing during the startup scan (DEC-20261219-012 finding F3). Fixed by PR 78 (DEC-20261223-001). Re-measured live on a merge including PR 78: 9.46 s, 27.43 s, 26.94 s, 27.58 s across four trials, all while the initial scan was still scoring, never over the 30 s poll interval.
+- **Carried risk**: Reddit returns HTTP 403 from upstream, reproducible with plain curl, so it is an upstream access question and not a scanner defect. Owner: Will. Review trigger: any change to Reddit's public access terms, or a decision to authenticate or disable the Reddit source. Related and not resolved here: DEC-20261219-012 option on whether a refused upstream should fail the run and degrade scanner health.
+- **Named gaps carried forward**: DNS rebinding residual SSRF risk (audit UB-01); RSS 1.0 (RDF) feeds unsupported; `titleFilter` regex ReDoS bounded only by admin-only access (UB-05); local model throughput on the laptop (about 2.8 tok/s quiet, 0.3 tok/s contended) makes it unfit as a scoring host; defects in DEF-20261222-001 (Configuration view writes 27 keys no runtime code reads, misleading GitHub "no tokens configured" message, GitHub variables not passed to the API container), none of which block the gate.
+- **Action**: Gate 1 closed. Tracker rows UPG-01 to UPG-07 stay done with the gate-closure note. No code change.
+- **Reversibility**: Reversible. A new record reopens the gate.
+- **Owner and review trigger**: Owner Will. Reopens if the Reddit decision changes the scanner status contract, or on any regression of hot-reload latency.
 
 ---
 
