@@ -15,6 +15,10 @@ vi.mock('pg', () => {
   class MockPool {
     query = (text: string, params?: unknown[]) => runQuery(holder.db as PGlite, text, params);
     on = vi.fn();
+    connect = async () => ({
+      query: (text: string, params?: unknown[]) => runQuery(holder.db as PGlite, text, params),
+      release: vi.fn(),
+    });
     end = vi.fn().mockResolvedValue(undefined);
   }
   return { Pool: MockPool };
@@ -66,7 +70,7 @@ describe('console read endpoints', () => {
 
   beforeEach(async () => {
     process.env = { ...ORIGINAL_ENV, DATABASE_URL: 'postgres://test:test@localhost:5432/test' };
-    await db.exec('DELETE FROM discoveries; DELETE FROM scan_jobs;');
+    await db.exec('TRUNCATE discoveries, scan_jobs CASCADE');
     vi.resetModules();
     const { createApp } = await import('../server/app.js');
     app = createApp();
@@ -120,7 +124,7 @@ describe('console read endpoints', () => {
       expect(res.status).toBe(200);
       expect(res.body.windowDays).toBe(7);
       expect(res.body.asOf).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-      expect(res.body.totals).toEqual({ discoveries: 5, unscored: 1 });
+      expect(res.body.totals).toEqual({ discoveries: 5, unscored: 1, markedForReview: 0 });
       expect(res.body.window.byLevel).toEqual({
         CRITICAL: 1,
         HIGH: 1,
