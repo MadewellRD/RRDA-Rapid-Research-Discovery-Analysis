@@ -16,6 +16,9 @@ import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
 import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { Discovery } from '../types/index.js';
 import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
+import { createSettingsRouter } from './settingsRoutes.js';
+import { SettingsRejectedError, SettingsService } from '../config/SettingsService.js';
+import { getSetting, SECRET_MASK } from '../config/settings.js';
 import { createConsoleReadRouter, JOB_COLUMNS } from './consoleRoutes.js';
 import { DISCOVERY_STATUSES } from '../types/index.js';
 
@@ -45,8 +48,8 @@ async function getHealth() {
   const pool = getPool();
   await pool.query('SELECT 1');
 
-  const provider = process.env.LLM_PROVIDER || 'openai';
-  const llmConfigured = provider === 'bitnet' || Boolean(process.env.OPENAI_API_KEY);
+  const provider = getSetting('LLM_PROVIDER') || 'openai';
+  const llmConfigured = provider === 'bitnet' || Boolean(getSetting('OPENAI_API_KEY'));
 
   return {
     status: llmConfigured ? 'ready' : 'degraded',
@@ -116,6 +119,8 @@ async function runScan(record: ScannerConfigRecord, jobId: string): Promise<void
 export interface AppDeps {
   /** Overrides for the /api/v1/scanners router (tests inject a fake store). */
   scanners?: ScannerRouterDeps;
+  /** Overrides for the /api/v1/admin/settings router (tests inject a fake service). */
+  settings?: SettingsService;
 }
 
 // Admin-protected path prefixes: share the admin rate limiter and API key gate.
@@ -476,60 +481,72 @@ export function createApp(appDeps: AppDeps = {}) {
     res.json(result.rows[0]);
   });
 
-  // ─── Config endpoints ─────────────────────────────────────────────
+  // ─── Settings endpoints (DEC-20261223-007) ────────────────────────
+  // The registry (src/config/registry.ts) is the contract: a key is listed and
+  // writable only if running code reads it. See docs/engineering-spec/settings-contract.md.
+  const settings =
+    appDeps.settings ??
+    new SettingsService({ query: (sql, params) => getPool().query(sql, params), connect: () => getPool().connect() });
+  app.use('/api/v1/admin/settings', createSettingsRouter(settings));
 
   /**
-   * GET /api/v1/admin/config
-   * Returns all config rows. Secret values are masked unless ?reveal=1 is passed
-   * (useful for copying to a new environment — still requires auth).
+   * GET /api/v1/admin/config (deprecated, use /api/v1/admin/settings)
+   * Compatibility projection for the pre-registry dashboard: registry keys only,
+   * value = what the API process is running, secrets masked.
    */
-  app.get('/api/v1/admin/config', async (req: Request, res: Response) => {
-    const pool = getPool();
-    const reveal = req.query.reveal === '1';
-    const result = await pool.query(
-      `SELECT key, value, secret, description, updated_at FROM config ORDER BY key`
+  app.get('/api/v1/admin/config', async (_req: Request, res: Response) => {
+    res.set('Deprecation', 'true');
+    const view = await settings.view();
+    res.json(
+      view.settings.map((s) => {
+        const running = s.runtime.api;
+        const shown = s.secret ? (running?.set ? SECRET_MASK : '') : running?.value ?? s.stored?.value ?? s.default ?? '';
+        return {
+          key: s.key,
+          value: shown,
+          secret: s.secret,
+          description: s.description,
+          updatedAt: s.stored?.updatedAt ?? view.generatedAt,
+        };
+      }),
     );
-    const rows = result.rows.map((r) => ({
-      key: r.key,
-      value: r.secret && !reveal ? (r.value ? '••••••••' : '') : r.value,
-      secret: r.secret,
-      description: r.description,
-      updatedAt: r.updated_at,
-    }));
-    res.json(rows);
   });
 
   /**
-   * PATCH /api/v1/admin/config
-   * Body: { "KEY": "value", ... }
-   * Values equal to '••••••••' are skipped (unchanged masked secret).
+   * PATCH /api/v1/admin/config (deprecated, use PATCH /api/v1/admin/settings)
+   * Body { "KEY": "value" }. Keys whose value matches what is already shown, and
+   * masked secrets, are skipped. Anything else must be a writable registry key
+   * with a valid value or the whole request is rejected with 422 and nothing is
+   * written: unlike before, a save either takes effect or says why not.
    */
   app.patch('/api/v1/admin/config', async (req: Request, res: Response) => {
-    const pool = getPool();
-    const updates = req.body as Record<string, string>;
-    if (!updates || typeof updates !== 'object') {
+    res.set('Deprecation', 'true');
+    const updates = req.body as Record<string, unknown>;
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
       res.status(400).json({ error: 'Body must be a flat key/value object' });
       return;
     }
-
+    const view = await settings.view();
+    const shown = new Map(view.settings.map((s) => [s.key, s.runtime.api?.value ?? s.stored?.value ?? s.default ?? '']));
     const skipped: string[] = [];
-    const updated: string[] = [];
-
+    const changes: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
-      if (value === '••••••••') {
+      if (value === SECRET_MASK || (shown.has(key) && shown.get(key) === value)) {
         skipped.push(key);
         continue;
       }
-      const result = await pool.query(
-        `UPDATE config SET value = $2, updated_at = NOW() WHERE key = $1 RETURNING key`,
-        [key, value]
-      );
-      if (result.rowCount && result.rowCount > 0) {
-        updated.push(key);
-      }
+      changes[key] = value;
     }
-
-    res.json({ ok: true, updated, skipped });
+    try {
+      const result = await settings.update(changes);
+      res.json({ ok: true, updated: result.changed.map((c) => c.key), skipped: [...skipped, ...result.unchanged] });
+    } catch (error) {
+      if (error instanceof SettingsRejectedError) {
+        res.status(422).json({ error: error.message, errors: error.errors });
+        return;
+      }
+      throw error;
+    }
   });
 
   return app;
