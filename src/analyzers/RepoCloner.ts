@@ -1,11 +1,14 @@
 import logger from '../logger.js';
 import { getSetting } from '../config/settings.js';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
+import { parseGitHubRepoUrl } from './githubUrl.js';
 
-const execAsync = promisify(exec);
+// execFile, never exec: git is spawned directly with an argument array, so no
+// shell ever parses a URL that came from a scanner.
+const execFileAsync = promisify(execFile);
 
 export interface CloneResult {
   success: boolean;
@@ -34,8 +37,19 @@ export class RepoCloner {
    * Clone a repository with depth=1 (shallow clone)
    */
   async clone(repoUrl: string): Promise<CloneResult> {
-    const slug = this.urlToSlug(repoUrl);
+    // The URL is validated and rebuilt before anything else touches it. Anything
+    // that is not a plain GitHub repository URL is refused without spawning a process.
+    const ref = parseGitHubRepoUrl(repoUrl);
+    if (!ref) {
+      logger.warn('  Refusing to clone: not a plain GitHub repository URL');
+      return { success: false, localPath: '', sizeMB: 0, error: 'Unsupported repository URL (only https://github.com/<owner>/<repo> is cloned)' };
+    }
+    const slug = ref.slug;
     const localPath = path.join(this.clonesDir, slug);
+    const resolvedClones = path.resolve(this.clonesDir);
+    if (path.dirname(path.resolve(localPath)) !== resolvedClones) {
+      return { success: false, localPath: '', sizeMB: 0, error: 'Clone path escapes the clones directory' };
+    }
 
     // Skip if already cloned recently
     if (fs.existsSync(localPath)) {
@@ -51,14 +65,13 @@ export class RepoCloner {
     }
 
     try {
-      logger.info(`  📥 Cloning ${repoUrl} (shallow)...`);
+      logger.info(`  📥 Cloning ${ref.cloneUrl} (shallow)...`);
 
-      // Normalize URL to HTTPS
-      const httpsUrl = this.normalizeUrl(repoUrl);
-
-      // Shallow clone, async so it does not block the event loop
-      await execAsync(
-        `git clone --depth 1 --single-branch "${httpsUrl}" "${localPath}"`,
+      // Shallow clone, async so it does not block the event loop. Argument
+      // array, no shell; '--' ends option parsing before the URL and path.
+      await execFileAsync(
+        'git',
+        ['clone', '--depth', '1', '--single-branch', '--', ref.cloneUrl, localPath],
         {
           timeout: 120000, // 2 min timeout
           env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
@@ -121,28 +134,6 @@ export class RepoCloner {
     if (cleaned > 0) {
       logger.info(`  🧹 Cleaned up ${cleaned} stale clone(s)`);
     }
-  }
-
-  private urlToSlug(url: string): string {
-    return url
-      .replace(/https?:\/\/(www\.)?github\.com\//i, '')
-      .replace(/\.git$/, '')
-      .replace(/[^a-zA-Z0-9-_]/g, '-')
-      .toLowerCase();
-  }
-
-  private normalizeUrl(url: string): string {
-    // Convert various formats to HTTPS
-    if (url.startsWith('git@')) {
-      url = url.replace('git@github.com:', 'https://github.com/');
-    }
-    if (!url.startsWith('http')) {
-      url = `https://github.com/${url}`;
-    }
-    if (!url.endsWith('.git')) {
-      url = `${url}.git`;
-    }
-    return url;
   }
 
   /**
