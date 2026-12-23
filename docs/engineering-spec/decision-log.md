@@ -931,3 +931,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: Branch `upg/upg-04-scanner-dashboard` based on main 74c52d7; draft PR.
 - **Reversibility**: Reversible. Revert the PR.
 - **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if a kind emits a JSON Schema shape the form cannot render (it falls back to a JSON editor per field and a raw JSON mode for the whole config).
+
+---
+
+## DEC-20261223-001
+
+- **RRDA component and decision statement**: Scheduler startup ordering. Cron schedules, the `scanner_configs` watch and the system tasks go live before the initial scan and first innovation cycle, so a scanner saved during the startup scan is picked up within the poll interval. Closes the Gate 1 defect recorded in DEC-20261219-012.
+- **Tier and tolerance basis**: Tier 1, Normal. Internal runtime behavior inside the UPG-05 acceptance (60 s hot reload), reversible, no API contract, license or external-source surface touched. Closing the gate with the defect carried as a risk was the lesser path and was not taken.
+- **Framework basis**: DevOps/SRE change management (fix the failing acceptance rather than accept it as risk; overlap made safe by existing per-scanner mutex plus a new innovation-cycle guard); Scrum Guide (Definition of Done for UPG-05 not met until the bound holds); PRINCE2 stage boundary (Gate 1 stays open until re-measured).
+- **Ground truth queried**: DEC-20261219-012 evidence (startup scan 99 s, pickup of a scanner saved in that window up to 56.6 s and unbounded in principle); `InnovationScheduler.start()` on main c0bdd82. Unit suite 23 files / 258 tests pass before this change; regression tests fail on the old ordering and pass on the new. As of 2026-12-23.
+- **Action**: Branch `upg/scheduler-watch-before-scan`. `start()` reordered; `runInnovationCycle()` skips an overlapping run; 2 new tests. Live re-measurement of the 60 s bound on a real stack is still required before Gate 1 closes.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if live re-measurement exceeds 60 s.
