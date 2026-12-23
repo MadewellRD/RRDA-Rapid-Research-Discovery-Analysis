@@ -1,0 +1,60 @@
+# Scheduler log excerpt, Gate 1 live run 2026-12-19 (UTC). Lines containing [SCAN], [SCHEDULER], 'Running' or error/warn level >= 50.
+# Per-item 'Assessing' lines omitted. Stack: docker compose project rrda-gate1, main c0bdd82.
+16:57:22.095 INTELLIGENCE SOURCES (4 enabled of 4 configured):
+16:57:22.095    [arxiv] ArXiv  0 0 * * *
+16:57:22.095    [github] GitHub Trending  */15 * * * *
+16:57:22.095    [hackernews] Hacker News  0 * * * *
+16:57:22.095    [reddit] Reddit  0 */6 * * *
+16:57:22.095 Running initial intelligence scan...
+16:57:22.097 [SCAN] [arxiv] starting
+16:57:22.261 [SCAN] [github] starting
+16:57:22.268 [SCAN] [hackernews] starting
+16:57:22.273 [SCAN] [reddit] starting
+16:57:22.276 [SCAN] [github] 0 raw discoveries
+16:57:22.276 [SCAN] [github] finished in 15 ms (success)
+16:57:23.414 [SCAN] [hackernews] 47 raw discoveries
+16:57:23.414 [SCAN] [hackernews] filtered 26/47 off-topic, 21 relevant
+16:57:35.163 [SCAN] [arxiv] 80 raw discoveries
+16:57:35.165 [SCAN] [arxiv] filtered 7/80 off-topic, 73 relevant
+16:57:55.141 [SCAN] [hackernews] finished in 32873 ms (success)
+16:58:04.727 [SCAN] [reddit] 0 raw discoveries
+16:58:04.727 [SCAN] [reddit] finished in 42454 ms (success)
+16:59:01.198 [SCAN] [arxiv] finished in 99101 ms (success)
+16:59:01.201 Running first innovation cycle...
+16:59:01.224 [SCHEDULER] [arxiv] scheduled "0 0 * * *" (America/Los_Angeles)
+16:59:01.224 [SCHEDULER] [github] scheduled "*/15 * * * *" (America/Los_Angeles)
+16:59:01.225 [SCHEDULER] [hackernews] scheduled "0 * * * *" (America/Los_Angeles)
+16:59:01.226 [SCHEDULER] [reddit] scheduled "0 */6 * * *" (America/Los_Angeles)
+16:59:01.226 [SCHEDULER] watching scanner_configs every 30000 ms
+16:59:31.245 [SCHEDULER] [gate1-rss-node-releases] scheduled "* * * * *" (America/Los_Angeles)
+17:00:00.001 [SCAN] [github] starting
+17:00:00.002 [SCAN] [github] 0 raw discoveries
+17:00:00.002 [SCAN] [github] finished in 1 ms (success)
+17:00:00.003 [SCAN] [hackernews] starting
+17:00:00.008 [SCAN] [gate1-rss-node-releases] starting
+17:00:00.858 [SCAN] [gate1-rss-node-releases] 10 raw discoveries
+17:00:00.859 [SCAN] [gate1-rss-node-releases] filtered 1/10 off-topic, 9 relevant
+17:00:02.812 [SCAN] [hackernews] 47 raw discoveries
+17:00:02.812 [SCAN] [hackernews] filtered 26/47 off-topic, 21 relevant
+17:00:02.824 [SCAN] [hackernews] finished in 2821 ms (success)
+17:00:14.489 [SCAN] [gate1-rss-node-releases] finished in 14481 ms (success)
+17:01:00.012 [SCAN] [gate1-rss-node-releases] starting
+17:01:01.228 [SCHEDULER] [gate1-api-github-search] scheduled "*/3 * * * *" (America/Los_Angeles)
+17:01:02.265 [SCAN] [gate1-rss-node-releases] 1 raw discoveries
+17:01:02.265 [SCAN] [gate1-rss-node-releases] filtered 1/1 off-topic, 0 relevant
+17:01:02.265 [SCAN] [gate1-rss-node-releases] finished in 2253 ms (success)
+17:01:31.226 [SCHEDULER] [gate1-rss-node-releases] scheduled "*/2 * * * *" (America/Los_Angeles)
+17:02:00.024 [SCAN] [gate1-rss-node-releases] starting
+17:02:00.786 [SCAN] [gate1-rss-node-releases] 1 raw discoveries
+17:02:00.786 [SCAN] [gate1-rss-node-releases] filtered 1/1 off-topic, 0 relevant
+17:02:00.786 [SCAN] [gate1-rss-node-releases] finished in 762 ms (success)
+17:03:00.017 [SCAN] [gate1-api-github-search] starting
+17:03:01.916 [SCAN] [gate1-api-github-search] 10 raw discoveries
+17:03:01.917 [SCAN] [gate1-api-github-search] filtered 1/10 off-topic, 9 relevant
+17:03:15.500 [SCAN] [gate1-api-github-search] finished in 15483 ms (success)
+17:04:00.006 [SCAN] [gate1-rss-node-releases] starting
+17:04:02.355 [SCAN] [gate1-rss-node-releases] 1 raw discoveries
+17:04:02.355 [SCAN] [gate1-rss-node-releases] filtered 1/1 off-topic, 0 relevant
+17:04:02.355 [SCAN] [gate1-rss-node-releases] finished in 2349 ms (success)
+17:05:01.263 [SCHEDULER] [gate1-rss-node-releases] updated but disabled: no cron task
+17:05:31.284 [SCHEDULER] [gate1-api-github-search] cron destroyed (removed)
