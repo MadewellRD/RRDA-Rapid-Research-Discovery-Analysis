@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Console read API (DEC-20261223-008, stage 1): `GET /api/v1/overview`, `GET /api/v1/discoveries/plate` and `GET /api/v1/jobs/{id}`. Aggregates are computed from live rows; unclassified rows are counted as unscored and never given a level.
+- `GET /api/v1/discoveries` accepts `status`, `sort` (`discovered_at`, `threat`, `opportunity`) and `dir`, with a deterministic `id` tiebreak. Unknown values are a 400. Default order is unchanged.
+- `GET /api/v1/jobs` accepts `source`, `status`, `limit` (1 to 100) and `before`. Default response is unchanged.
+- Console write API (DEC-20261223-008, stage 2): `PUT /api/v1/admin/discoveries/{id}/mark` (C-10) and `POST /api/v1/admin/discoveries/archive` (C-11, up to 200 ids, one transaction). Every mark change and archive appends to the new append-only `discovery_events` table (migration `1796300000000`); a trigger refuses UPDATE and DELETE. `GET /api/v1/discoveries` gains `mark=review` and a `mark` field, detail gains `mark` and `mark_note`, and the overview gains `totals.markedForReview`.
+- Contract tests run against a real in-process Postgres (PGlite) with the repository's migrations applied.
+
 ## [2.0.0] - 2026-12-03
 
 First tagged release following a full go-live hardening pass (47 tracked

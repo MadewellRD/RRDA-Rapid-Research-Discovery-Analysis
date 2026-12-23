@@ -1,0 +1,21 @@
+/* Console design tokens. Ground is near-black; amber carries all data; red is reserved for failure. */
+.shell {
+  --c-ground: #060504;
+  --c-ground-raise: #0d0b08;
+  --c-bone: #e9dfc8;
+  --c-muted: #9a917a;
+  --c-line: #2a2418;
+  --c-amber: #ffb000;
+  --c-fail: #ff4b2b;
+
+  --f-display: 'Syne', 'Segoe UI', sans-serif;
+  --f-text: 'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
+
+  --t-small: 13px;
+  --t-body: 15px;
+  --t-title: 26px;
+  --t-numeral: 46px;
+
+  --gutter: 48px;
+  --rail: 320px;
+}
