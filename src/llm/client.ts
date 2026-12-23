@@ -1,21 +1,43 @@
 import OpenAI from 'openai';
 
+/**
+ * Per-request client timeout. Local models on modest hardware are slow (a
+ * measured ~2.8 tokens/s puts a deep analysis near 950 s), and the OpenAI SDK
+ * default is 600 s, so the limit is explicit and overridable per deployment.
+ */
+export const DEFAULT_LLM_TIMEOUT_SECONDS = 1800;
+
 function getProvider(): string {
   return process.env.LLM_PROVIDER || 'openai';
 }
 
+/**
+ * Request timeout in milliseconds, from LLM_TIMEOUT_SECONDS. Unset, empty,
+ * non-numeric or non-positive values fall back to the default rather than
+ * disabling the timeout.
+ */
+export function getLLMTimeoutMs(): number {
+  const raw = process.env.LLM_TIMEOUT_SECONDS?.trim();
+  const seconds = raw ? Number(raw) : NaN;
+  const effective = Number.isFinite(seconds) && seconds > 0 ? seconds : DEFAULT_LLM_TIMEOUT_SECONDS;
+  return Math.round(effective * 1000);
+}
+
 export function createLLMClient(): OpenAI {
   const provider = getProvider();
+  const timeout = getLLMTimeoutMs();
 
   if (provider === 'bitnet') {
     return new OpenAI({
       apiKey: 'not-needed',
       baseURL: process.env.BITNET_BASE_URL || 'http://localhost:8080/v1',
+      timeout,
     });
   }
 
   return new OpenAI({
     apiKey: process.env.OPENAI_API_KEY,
+    timeout,
   });
 }
 
