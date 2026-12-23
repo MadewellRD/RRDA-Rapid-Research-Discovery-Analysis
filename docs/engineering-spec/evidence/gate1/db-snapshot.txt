@@ -1,0 +1,19 @@
+# discoveries by source at end of run (before teardown)
+           source            | count 
+-----------------------------+-------
+ api:gate1-api-github-search |     9
+ arxiv_category              |    57
+ hackernews                  |     5
+ hackernews_show             |    16
+ rss:gate1-rss-node-releases |     9
+(5 rows)
+
+# scanner_configs after UI deletes
+ scanner_id | scanner_type | enabled |   schedule   | built_in 
+------------+--------------+---------+--------------+----------
+ arxiv      | arxiv        | t       | 0 0 * * *    | t
+ github     | github       | t       | */15 * * * * | t
+ hackernews | hackernews   | t       | 0 * * * *    | t
+ reddit     | reddit       | t       | 0 */6 * * *  | t
+(4 rows)
+
