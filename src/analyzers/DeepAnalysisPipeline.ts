@@ -7,6 +7,7 @@ import { CodeAnalyzer } from './CodeAnalyzer.js';
 import { ArchitectureExtractor } from './ArchitectureExtractor.js';
 import { CompetitiveReportGenerator } from './CompetitiveReport.js';
 import { Pool } from 'pg';
+import { GITHUB_REPO_URL_SQL_REGEX, parseGitHubRepoUrl } from './githubUrl.js';
 
 export interface DeepAnalysisResult {
   success: boolean;
@@ -56,8 +57,10 @@ export class DeepAnalysisPipeline {
         return { success: false, discoveryId, error: 'Discovery not found', durationMs: Date.now() - startTime };
       }
 
-      // Skip non-GitHub URLs
-      if (!disc.url || !disc.url.includes('github.com')) {
+      // Skip anything that is not a plain GitHub repository URL. A substring
+      // check is not enough: the URL later reaches git, and discovery URLs come
+      // from untrusted sources (see githubUrl.ts).
+      if (!parseGitHubRepoUrl(disc.url)) {
         return { success: false, discoveryId, error: 'Not a GitHub URL', durationMs: Date.now() - startTime };
       }
 
@@ -183,11 +186,11 @@ export class DeepAnalysisPipeline {
       FROM discoveries d
       LEFT JOIN deep_analyses da ON da.discovery_id = d.id
       WHERE da.id IS NULL
-        AND d.url LIKE '%github.com%'
+        AND d.url ~* $2
         AND (d.threat_score >= 6.0 OR d.intelligence_level IN ('HIGH', 'CRITICAL'))
       ORDER BY d.threat_score DESC
       LIMIT $1
-    `, [limit]);
+    `, [limit, GITHUB_REPO_URL_SQL_REGEX]);
 
     if (rows.length === 0) {
       logger.info('  ℹ️  No unprocessed discoveries to analyze');
