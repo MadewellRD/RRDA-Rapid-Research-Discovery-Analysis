@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const migration = require('../../migrations/1796300000000_assessment-output.cjs');
+const migration = require('../../migrations/1796310000000_assessment-output.cjs');
 
 function captureSql(fn: (pgm: { sql: (s: string) => void }) => void): string {
   const statements: string[] = [];
