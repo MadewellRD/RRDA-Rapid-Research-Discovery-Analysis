@@ -1004,6 +1004,20 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Reversibility**: Reversible. Revert the PR.
 - **Owner and review trigger**: Defect sprint thread. Reopens if another log line is found naming a configuration value instead of the one in use.
 
+---
+
+## DEC-20261223-008
+
+- **RRDA component and decision statement**: Console rebuild API contract. Ratify the staged, additive set C-01 to C-15 under `/api/v1` described in the decision package, in this order: aggregate reads (C-01 to C-04), review marks and bulk archive (C-10, C-11), proposal lifecycle (C-12), events feed (C-15). Mark and proposal events are written from day one. C-13 (deep-analysis trigger) and re-score stay out. The new aggregate reads stay public like the existing reads, to be revisited at UPG-34. UPG-28 and UPG-29 are superseded by the console rebuild.
+- **Tier and tolerance basis**: Tier 2, Exception. New public API contract, new write paths, new tables. No tolerance band declared for the sprint, so Tier 2 by default. The PM instance did not ratify; the decision is Will's.
+- **Framework basis**: PRINCE2 manage by exception (Tier 2 escalation and ratification by the owner); ITIL 4 change enablement (normal change with public contract impact); PMBOK 7 Planning domain. Default framework used, none declared for this sprint.
+- **Ground truth queried**: decision package `console/CON-decision-package-api-contract.md` against main ce41e8e on 2026-12-23: 13 read endpoints, scanner CRUD and test, manual scan, single discovery archive, config GET and PATCH; no aggregates, proposal writes, marks or bulk actions. Gap named in the package: no live database was queried, so the query cost of C-01 and C-02 on a large table is unmeasured; mitigated by existing indexes and a 5000-row cap on C-02.
+- **Action**: Ratified by Will on 2026-12-23: "I approve the api recommendation", which selects Option 1 of the package. Executed as one PR per stage, OpenAPI updated with contract tests, zod validation on every write, CI green before merge. Stage 1 (C-01 to C-04) is the first PR. The roadmap edit marking UPG-28 and UPG-29 superseded in `upgrades-roadmap.md` followed from this ratification and is recorded here.
+- **Reversibility**: Reversible with cost. Endpoints can be deprecated; tables remain.
+- **Owner and review trigger**: Will. Reopens if Sprint 3 changes the `discoveries` schema in a way that breaks C-02 or C-03, or if UPG-34 changes the read-auth convention.
+
+---
+
 ## DEC-20261222-001
 
 - **RRDA component and decision statement**: `src/llm/client.ts` LLM client. Ratify an explicit, environment-configurable request timeout (`LLM_TIMEOUT_SECONDS`, default 1800 s) applied to the OpenAI-compatible client for both the `openai` and `bitnet` providers, so RRDA can run on a local model whose generation speed is hardware-bound.
