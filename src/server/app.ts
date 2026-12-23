@@ -16,6 +16,11 @@ import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
 import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { Discovery } from '../types/index.js';
 import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
+import { createSettingsRouter } from './settingsRoutes.js';
+import { SettingsRejectedError, SettingsService } from '../config/SettingsService.js';
+import { getSetting, SECRET_MASK } from '../config/settings.js';
+import { createConsoleReadRouter, JOB_COLUMNS } from './consoleRoutes.js';
+import { DISCOVERY_STATUSES } from '../types/index.js';
 
 dotenv.config();
 
@@ -43,8 +48,8 @@ async function getHealth() {
   const pool = getPool();
   await pool.query('SELECT 1');
 
-  const provider = process.env.LLM_PROVIDER || 'openai';
-  const llmConfigured = provider === 'bitnet' || Boolean(process.env.OPENAI_API_KEY);
+  const provider = getSetting('LLM_PROVIDER') || 'openai';
+  const llmConfigured = provider === 'bitnet' || Boolean(getSetting('OPENAI_API_KEY'));
 
   return {
     status: llmConfigured ? 'ready' : 'degraded',
@@ -114,6 +119,8 @@ async function runScan(record: ScannerConfigRecord, jobId: string): Promise<void
 export interface AppDeps {
   /** Overrides for the /api/v1/scanners router (tests inject a fake store). */
   scanners?: ScannerRouterDeps;
+  /** Overrides for the /api/v1/admin/settings router (tests inject a fake service). */
+  settings?: SettingsService;
 }
 
 // Admin-protected path prefixes: share the admin rate limiter and API key gate.
@@ -224,6 +231,10 @@ export function createApp(appDeps: AppDeps = {}) {
     });
   });
 
+  // Console aggregate reads (C-01 to C-04). Mounted before /discoveries/:id so
+  // the literal /discoveries/plate path is not captured by the id route.
+  app.use('/api/v1', createConsoleReadRouter());
+
   app.get('/api/v1/discoveries', async (req: Request, res: Response) => {
     const pool = getPool();
     const page = Math.max(1, toInt(req.query.page as string, 1));
@@ -244,6 +255,32 @@ export function createApp(appDeps: AppDeps = {}) {
       params.push(`%${String(req.query.query)}%`);
       where.push(`(title ILIKE $${params.length} OR COALESCE(description, '') ILIKE $${params.length})`);
     }
+    if (req.query.status !== undefined) {
+      const status = String(req.query.status);
+      if (!(DISCOVERY_STATUSES as readonly string[]).includes(status)) {
+        res.status(400).json({ error: `status must be one of: ${DISCOVERY_STATUSES.join(', ')}` });
+        return;
+      }
+      params.push(status);
+      where.push(`status = $${params.length}`);
+    }
+
+    const sortColumns: Record<string, string> = {
+      discovered_at: 'discovered_at',
+      threat: 'threat_score',
+      opportunity: 'opportunity_score',
+    };
+    const sortKey = req.query.sort === undefined ? 'discovered_at' : String(req.query.sort);
+    if (!(sortKey in sortColumns)) {
+      res.status(400).json({ error: 'sort must be one of: discovered_at, threat, opportunity' });
+      return;
+    }
+    const dirKey = req.query.dir === undefined ? 'desc' : String(req.query.dir).toLowerCase();
+    if (dirKey !== 'asc' && dirKey !== 'desc') {
+      res.status(400).json({ error: 'dir must be asc or desc' });
+      return;
+    }
+    const orderBy = `${sortColumns[sortKey]} ${dirKey.toUpperCase()}, id DESC`;
 
     const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const countResult = await pool.query(`SELECT COUNT(*)::int AS count FROM discoveries ${whereClause}`, params);
@@ -254,7 +291,7 @@ export function createApp(appDeps: AppDeps = {}) {
               discovered_at, intelligence_level, threat_score, opportunity_score, status
        FROM discoveries
        ${whereClause}
-       ORDER BY discovered_at DESC
+       ORDER BY ${orderBy}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     );
@@ -328,14 +365,37 @@ export function createApp(appDeps: AppDeps = {}) {
     res.json(result.rows);
   });
 
-  app.get('/api/v1/jobs', async (_req: Request, res: Response) => {
+  app.get('/api/v1/jobs', async (req: Request, res: Response) => {
     const pool = getPool();
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+    if (req.query.source !== undefined) {
+      params.push(String(req.query.source));
+      where.push(`source = $${params.length}`);
+    }
+    if (req.query.status !== undefined) {
+      params.push(String(req.query.status));
+      where.push(`status = $${params.length}`);
+    }
+    if (req.query.before !== undefined) {
+      const before = new Date(String(req.query.before));
+      if (Number.isNaN(before.getTime())) {
+        res.status(400).json({ error: 'before must be an ISO 8601 timestamp' });
+        return;
+      }
+      params.push(before.toISOString());
+      where.push(`started_at < $${params.length}::timestamptz`);
+    }
+    const limit = Math.min(100, Math.max(1, toInt(req.query.limit as string, 20)));
+    params.push(limit);
+    const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const result = await pool.query(
-      `SELECT id, source, status, started_at AS "startedAt", completed_at AS "completedAt",
-              discovered_count AS "discoveredCount", stored_count AS "storedCount", error
+      `SELECT ${JOB_COLUMNS}
        FROM scan_jobs
-       ORDER BY started_at DESC
-       LIMIT 20`
+       ${whereClause}
+       ORDER BY started_at DESC, id DESC
+       LIMIT $${params.length}`,
+      params
     );
     res.json(result.rows);
   });
@@ -421,60 +481,72 @@ export function createApp(appDeps: AppDeps = {}) {
     res.json(result.rows[0]);
   });
 
-  // ─── Config endpoints ─────────────────────────────────────────────
+  // ─── Settings endpoints (DEC-20261223-007) ────────────────────────
+  // The registry (src/config/registry.ts) is the contract: a key is listed and
+  // writable only if running code reads it. See docs/engineering-spec/settings-contract.md.
+  const settings =
+    appDeps.settings ??
+    new SettingsService({ query: (sql, params) => getPool().query(sql, params), connect: () => getPool().connect() });
+  app.use('/api/v1/admin/settings', createSettingsRouter(settings));
 
   /**
-   * GET /api/v1/admin/config
-   * Returns all config rows. Secret values are masked unless ?reveal=1 is passed
-   * (useful for copying to a new environment — still requires auth).
+   * GET /api/v1/admin/config (deprecated, use /api/v1/admin/settings)
+   * Compatibility projection for the pre-registry dashboard: registry keys only,
+   * value = what the API process is running, secrets masked.
    */
-  app.get('/api/v1/admin/config', async (req: Request, res: Response) => {
-    const pool = getPool();
-    const reveal = req.query.reveal === '1';
-    const result = await pool.query(
-      `SELECT key, value, secret, description, updated_at FROM config ORDER BY key`
+  app.get('/api/v1/admin/config', async (_req: Request, res: Response) => {
+    res.set('Deprecation', 'true');
+    const view = await settings.view();
+    res.json(
+      view.settings.map((s) => {
+        const running = s.runtime.api;
+        const shown = s.secret ? (running?.set ? SECRET_MASK : '') : running?.value ?? s.stored?.value ?? s.default ?? '';
+        return {
+          key: s.key,
+          value: shown,
+          secret: s.secret,
+          description: s.description,
+          updatedAt: s.stored?.updatedAt ?? view.generatedAt,
+        };
+      }),
     );
-    const rows = result.rows.map((r) => ({
-      key: r.key,
-      value: r.secret && !reveal ? (r.value ? '••••••••' : '') : r.value,
-      secret: r.secret,
-      description: r.description,
-      updatedAt: r.updated_at,
-    }));
-    res.json(rows);
   });
 
   /**
-   * PATCH /api/v1/admin/config
-   * Body: { "KEY": "value", ... }
-   * Values equal to '••••••••' are skipped (unchanged masked secret).
+   * PATCH /api/v1/admin/config (deprecated, use PATCH /api/v1/admin/settings)
+   * Body { "KEY": "value" }. Keys whose value matches what is already shown, and
+   * masked secrets, are skipped. Anything else must be a writable registry key
+   * with a valid value or the whole request is rejected with 422 and nothing is
+   * written: unlike before, a save either takes effect or says why not.
    */
   app.patch('/api/v1/admin/config', async (req: Request, res: Response) => {
-    const pool = getPool();
-    const updates = req.body as Record<string, string>;
-    if (!updates || typeof updates !== 'object') {
+    res.set('Deprecation', 'true');
+    const updates = req.body as Record<string, unknown>;
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
       res.status(400).json({ error: 'Body must be a flat key/value object' });
       return;
     }
-
+    const view = await settings.view();
+    const shown = new Map(view.settings.map((s) => [s.key, s.runtime.api?.value ?? s.stored?.value ?? s.default ?? '']));
     const skipped: string[] = [];
-    const updated: string[] = [];
-
+    const changes: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
-      if (value === '••••••••') {
+      if (value === SECRET_MASK || (shown.has(key) && shown.get(key) === value)) {
         skipped.push(key);
         continue;
       }
-      const result = await pool.query(
-        `UPDATE config SET value = $2, updated_at = NOW() WHERE key = $1 RETURNING key`,
-        [key, value]
-      );
-      if (result.rowCount && result.rowCount > 0) {
-        updated.push(key);
-      }
+      changes[key] = value;
     }
-
-    res.json({ ok: true, updated, skipped });
+    try {
+      const result = await settings.update(changes);
+      res.json({ ok: true, updated: result.changed.map((c) => c.key), skipped: [...skipped, ...result.unchanged] });
+    } catch (error) {
+      if (error instanceof SettingsRejectedError) {
+        res.status(422).json({ error: error.message, errors: error.errors });
+        return;
+      }
+      throw error;
+    }
   });
 
   return app;
