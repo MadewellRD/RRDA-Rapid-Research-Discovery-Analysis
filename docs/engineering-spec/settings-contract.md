@@ -111,3 +111,7 @@ A future rotation job must: open every `config_overrides.enc` row with the key v
 | The old console's Configuration subtitle still says "applied on next scheduler cycle" | The console rebuild replaces that screen; editing it here would be thrown away | CON-05 and CON-10 |
 | `readBy` is declared, not derived | Which process constructs which reader is a code fact the registry states by hand | The registry invariant test covers that a reader exists, not which process |
 | Master key loss is unrecoverable by design | Secrets are encrypted at rest; there is no escrow | Operator backup of the key, documented in `.env.example` |
+
+## Addendum DEC-20261223-027: model slot keys
+
+Twenty-five keys register the five model slots (scoring, clustering, synthesis, deep analysis, embeddings), five per slot, group `Models: <slot>`, all read by both processes: `LLM_<SLOT>_BASE_URL` (url, live), `LLM_<SLOT>_API_KEY` (secret, restart), `LLM_<SLOT>_MODEL` (string, live), `LLM_<SLOT>_TIMEOUT_SECONDS` (int 1 to 86400, live) and `LLM_<SLOT>_CONCURRENCY` (int 1 to 64, live), with `DEEP_ANALYSIS` for the deep analysis slot. None has a registry default: resolution is in `src/llm/slots.ts`, so an unset field falls back as the doc comment on `resolveSlot` states. The legacy keys (`LLM_PROVIDER`, `BITNET_*`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, `OPENAI_API_KEY`, `LLM_TIMEOUT_SECONDS`) keep working as the fallback.

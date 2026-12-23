@@ -21,6 +21,8 @@
  * any endpoint, and are reported as set or unset.
  */
 
+import { SLOT_KEYS, SLOT_LABELS, SLOT_NAMES, type SlotName } from '../llm/slotKeys.js';
+
 export type SettingType = 'string' | 'int' | 'bool' | 'url' | 'email' | 'enum';
 export type ProcessName = 'api' | 'scheduler';
 export type ApplyMode = 'live' | 'restart' | 'env-only';
@@ -43,6 +45,26 @@ export interface SettingDefinition {
   /** Inclusive bounds for type int. */
   min?: number;
   max?: number;
+}
+
+/**
+ * G-11: one group of five settings per model slot. Unset fields inherit as
+ * documented on resolveSlot() in src/llm/slots.ts, so an unchanged .env keeps
+ * resolving to the endpoint and model it always did. The API key is a secret
+ * and, like every secret, applies on restart; the rest apply live.
+ */
+function slotSettings(slot: SlotName): SettingDefinition[] {
+  const label = SLOT_LABELS[slot];
+  const group = `Models: ${label}`;
+  const keys = SLOT_KEYS[slot];
+  const inherits = slot === 'scoring' ? 'Unset: the LLM provider settings above.' : 'Unset: inherits the scoring slot.';
+  return [
+    { key: keys.BASE_URL, label: `${label}: server URL`, readBy: ['api', 'scheduler'], group, description: `OpenAI-compatible base URL for ${label}, for example http://127.0.0.1:8080/v1 for a local server or https://api.openai.com/v1. ${inherits}`, type: 'url', apply: 'live', secret: false },
+    { key: keys.API_KEY, label: `${label}: API key`, readBy: ['api', 'scheduler'], group, description: `API key for the ${label} server. Leave unset for a local server that needs none. A key is only sent to the URL it was set with.`, type: 'string', apply: 'restart', secret: true },
+    { key: keys.MODEL, label: `${label}: model`, readBy: ['api', 'scheduler'], group, description: `Model name for ${label}. ${slot === 'embeddings' ? 'Unset: text-embedding-3-small.' : 'Unset: the model the provider settings chose for this task.'}`, type: 'string', apply: 'live', secret: false },
+    { key: keys.TIMEOUT_SECONDS, label: `${label}: timeout (seconds)`, readBy: ['api', 'scheduler'], group, description: `Request timeout for ${label}. A local model on modest hardware needs 600 to 1800; a hosted one 60. Unset: LLM_TIMEOUT_SECONDS, else 1800.`, type: 'int', min: 1, max: 86400, apply: 'live', secret: false },
+    { key: keys.CONCURRENCY, label: `${label}: concurrent calls`, readBy: ['api', 'scheduler'], group, description: `Most simultaneous ${label} calls. Unset: 1 for a private or loopback server (a single local model queues parallel calls and times out), 4 for any other.`, type: 'int', min: 1, max: 64, apply: 'live', secret: false },
+  ];
 }
 
 export const SETTINGS: readonly SettingDefinition[] = [
@@ -78,6 +100,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
   { key: 'API_KEY', label: 'Admin API key', readBy: ['api'], group: 'Security', description: 'Admin API key for the console and admin endpoints.', type: 'string', apply: 'env-only', secret: true },
   // API
   { key: 'CORS_ORIGINS', label: 'Allowed browser origins', readBy: ['api'], group: 'API', description: 'Comma-separated browser origins allowed to call the API. Environment only: it is a security control.', type: 'string', apply: 'env-only', secret: false },
+  // Model slots (G-11)
+  ...SLOT_NAMES.flatMap(slotSettings),
 ];
 
 const BY_KEY = new Map(SETTINGS.map((s) => [s.key, s]));
