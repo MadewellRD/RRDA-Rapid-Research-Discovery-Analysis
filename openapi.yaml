@@ -385,7 +385,7 @@ paths:
     get:
       tags: [Sources]
       summary: List scan sources
-      description: Configured scan sources with last-scan time and 7-day discovery count.
+      description: One entry per configured scanner (the `scanner_configs` rows), with its schedule, its last recorded run and the discoveries attributed to it. `last_scan` is the time of the last scheduled run, `last_run_status` and `last_run_error` its outcome. `recent_discoveries` is the 7-day count.
       responses:
         "200":
           description: OK
@@ -1225,6 +1225,9 @@ components:
         last_scan: { type: string, format: date-time, nullable: true }
         total_discoveries: { type: integer }
         recent_discoveries: { type: integer }
+        last_run_status: { type: string, nullable: true, enum: [success, failure] }
+        last_run_error: { type: string, nullable: true }
+        health: { type: object, nullable: true, description: Last recorded health probe for the scanner. }
     DiscoveryPlate:
       type: object
       required: [columns, levels, sources, points, count, total, truncated]
