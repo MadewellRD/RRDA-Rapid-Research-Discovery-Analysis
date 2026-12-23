@@ -982,6 +982,18 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 ---
 
+## DEC-20261223-004
+
+- **RRDA component and decision statement**: DEF-20261222-002. `GitHubScanner` accounts are built from `GITHUB_TOKEN_n` alone; `GITHUB_USERNAME_n` becomes an optional log label (falls back to `account n`). The disabled-scanner warning, the health check message and the skip warnings now name the variable that is actually missing, and call out a username set without its token.
+- **Tier and tolerance basis**: Tier 1, Normal. One file of runtime behavior plus tests. Relaxes a requirement (strictly more configurations work), no public API contract, license or external-source surface touched. Reversible.
+- **Framework basis**: ITIL 4 change enablement (normal change, standard review); DevOps/SRE change management (fix the false signal at its source, rollback-first: revert the PR).
+- **Ground truth queried**: DEF-20261222-002 evidence from the devbox (token 40 characters present, username empty, scanner reported "no GitHub tokens configured"; username-only change flipped it to healthy with 4985/5000 requests remaining and a 30-repository trending scan). `src/scanners/GitHubScanner.ts` on main ce41e8e: the username is read only for the rotation log line, never for authentication. As of 2026-12-23.
+- **Action**: Branch `fix/def-002-github-scanner-missing-field`. Constructor, `healthCheck`, `scanTrending` and `searchByKeywords` messages use one `describeMissingCredentials` helper. New test covers token-only (healthy) and username-only (names `GITHUB_TOKEN_1`). Existing no-credentials test updated to the new message. `tsc` clean, 27 tests in `ScannerPlugins.test.ts` pass.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: Defect sprint thread. Reopens if a second account's username label is needed in logs beyond the fallback.
+
+---
+
 ## DEC-20261223-006
 
 - **RRDA component and decision statement**: DEF-20261222-001 addendum (fourth instance). The scheduler startup line `INNOVATION AGENT: every 20 minutes, creative model ...` read `INNOVATION_CREATIVE_MODEL || 'gpt-4o'` directly, so with `LLM_PROVIDER=bitnet` it named a hosted model the process never calls. It now reports the provider and both models from the LLM client itself (`getProvider`, `getDefaultModel`, `getCreativeModel`), so the log and the calls cannot diverge.
