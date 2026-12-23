@@ -20,8 +20,26 @@ function execStart(text: string): string {
 }
 
 describe('deploy script and reference systemd units (G-20)', () => {
-  it('is valid bash', () => {
-    expect(() => execFileSync('bash', ['-n'], { input: deploy })).not.toThrow();
+  it('has balanced shell blocks (platform independent)', () => {
+    const lines = deploy.split('\n').map((l) => l.trim()).filter((l) => !l.startsWith('#'));
+    const count = (re: RegExp) => lines.filter((l) => re.test(l)).length;
+    expect(count(/^if\b/)).toBe(count(/^fi\b/));
+    expect(count(/^(for|while)\b/)).toBe(count(/^done\b/));
+    expect(count(/^case\b/)).toBe(count(/^esac\b/));
+  });
+
+  it('is valid bash where a working bash is available', () => {
+    // The Windows CI runner has no usable POSIX bash on PATH. The probe skips only the
+    // case where bash itself cannot parse a trivial script; a real syntax error still fails.
+    let usable = true;
+    try {
+      execFileSync('bash', ['-n'], { input: 'true\n', stdio: ['pipe', 'ignore', 'ignore'] });
+    } catch {
+      usable = false;
+    }
+    if (usable) {
+      expect(() => execFileSync('bash', ['-n'], { input: deploy })).not.toThrow();
+    }
   });
 
   it('manages the scheduler as well as the API', () => {
