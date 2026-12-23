@@ -52,6 +52,16 @@ interface DiscoveryCluster {
   trendSignal: string;
 }
 
+interface CycleRecord {
+  lookbackHours: number | null;
+  considered: number;
+  clusters: number;
+  outcome: 'proposed' | 'insufficient_signals' | 'no_concept' | 'duplicate' | 'failed';
+  reason: string | null;
+  proposalId: number | null;
+  error: string | null;
+}
+
 /** Each discovery the clusters contain, once, under the first theme it appeared in. */
 export function evidenceFromClusters(clusters: DiscoveryCluster[]): Array<{ discoveryId: number; theme: string }> {
   const seen = new Map<number, string>();
@@ -86,39 +96,59 @@ export class InnovationAgent {
    */
   async run(): Promise<ProjectProposal | null> {
     const cycleStart = Date.now();
+    const startedAt = new Date(cycleStart);
     logger.info('\n' + '='.repeat(70));
     logger.info('INNOVATION AGENT — Creative Synthesis Cycle');
     logger.info('='.repeat(70));
+
+    // What this cycle did, recorded once in `finally` so every path leaves a row.
+    const cycle: CycleRecord = {
+      lookbackHours: null,
+      considered: 0,
+      clusters: 0,
+      outcome: 'failed',
+      reason: null,
+      proposalId: null,
+      error: null,
+    };
 
     try {
       // 1. Gather recent intelligence
       const lookbackHours = this.lastRunAt 
         ? Math.max(1, (Date.now() - this.lastRunAt.getTime()) / 3600000)
         : 24; // First run: look back 24h
+      cycle.lookbackHours = Math.ceil(lookbackHours);
       
       const discoveries = await this.getRecentDiscoveries(Math.ceil(lookbackHours));
+      cycle.considered = discoveries.length;
       logger.info(`[INTEL] ${discoveries.length} discoveries in last ${Math.ceil(lookbackHours)}h`);
 
       if (discoveries.length < 3) {
         logger.info('[INTEL] Insufficient data for synthesis — waiting for more intelligence');
+        cycle.outcome = 'insufficient_signals';
+        cycle.reason = `${discoveries.length} qualifying discoveries, at least 3 are needed`;
         this.lastRunAt = new Date();
         return null;
       }
 
       // 2. Cluster by theme
       const clusters = await this.clusterDiscoveries(discoveries);
+      cycle.clusters = clusters.length;
       logger.info(`[CLUSTER] ${clusters.length} thematic clusters identified`);
       for (const c of clusters) {
         logger.info(`   ${c.theme} (${c.discoveries.length} signals)`);
       }
 
       // 3. Creative synthesis — the core innovation step
-      const proposal = await this.synthesizeProposal(clusters, discoveries);
-      if (!proposal) {
+      const synthesis = await this.synthesizeProposal(clusters, discoveries);
+      if ('skipped' in synthesis) {
         logger.info('[SYNTHESIS] No novel concept identified this cycle');
+        cycle.outcome = 'no_concept';
+        cycle.reason = synthesis.skipped;
         this.lastRunAt = new Date();
         return null;
       }
+      const proposal = synthesis;
 
       logger.info(`[PROPOSAL] "${proposal.name}"`);
       logger.info(`   Problem: ${proposal.problemStatement}`);
@@ -130,6 +160,8 @@ export class InnovationAgent {
       const isDuplicate = await this.checkDuplicate(proposal);
       if (isDuplicate) {
         logger.info('[NOVELTY] Too similar to recent proposal — skipping');
+        cycle.outcome = 'duplicate';
+        cycle.reason = `"${proposal.name}" was too similar to an earlier proposal`;
         this.lastRunAt = new Date();
         return null;
       }
@@ -137,6 +169,8 @@ export class InnovationAgent {
       // 5. Store proposal
       const proposalId = await this.storeProposal(proposal);
       proposal.id = proposalId;
+      cycle.outcome = 'proposed';
+      cycle.proposalId = proposalId;
       logger.info(`[STORED] Proposal #${proposalId}`);
 
       await this.notifyProposal(proposal).catch(() => {});
@@ -150,8 +184,26 @@ export class InnovationAgent {
 
     } catch (err: any) {
       logger.error(`[ERROR] Innovation cycle failed: ${err.message}`);
+      cycle.outcome = 'failed';
+      cycle.error = String(err.message ?? err).slice(0, 1000);
       this.lastRunAt = new Date();
       return null;
+    } finally {
+      await this.recordCycle(startedAt, cycle);
+    }
+  }
+
+  /** Append this cycle's outcome. A failure to record is logged and never changes what the cycle returns. */
+  private async recordCycle(startedAt: Date, c: CycleRecord): Promise<void> {
+    try {
+      await getPool().query(
+        `INSERT INTO agent_cycles
+           (started_at, lookback_hours, discoveries_considered, clusters, outcome, reason, proposal_id, error)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [startedAt, c.lookbackHours, c.considered, c.clusters, c.outcome, c.reason, c.proposalId, c.error]
+      );
+    } catch (err: any) {
+      logger.error(`[CYCLE-LOG] could not record the cycle outcome: ${err.message}`);
     }
   }
 
@@ -231,7 +283,7 @@ Return ONLY valid JSON — no markdown, no backticks:
   private async synthesizeProposal(
     clusters: DiscoveryCluster[],
     allDiscoveries: any[]
-  ): Promise<ProjectProposal | null> {
+  ): Promise<ProjectProposal | { skipped: string }> {
     const clusterSummary = clusters.map(c => 
       `CLUSTER: ${c.theme}\n  Signal: ${c.trendSignal}\n  Sources: ${c.discoveries.map(d => d.title).join(', ')}`
     ).join('\n\n');
@@ -287,12 +339,12 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
       parsed = JSON.parse(raw.replace(/```json|```/g, '').trim());
     } catch {
       logger.error(`[SYNTHESIS] Failed to parse LLM response: ${raw.substring(0, 200)}`);
-      return null;
+      return { skipped: 'The model did not return valid JSON' };
     }
 
     if (parsed.skip) {
       logger.info(`[SYNTHESIS] Skipped: ${parsed.reason}`);
-      return null;
+      return { skipped: String(parsed.reason ?? 'The model gave no reason').slice(0, 1000) };
     }
 
     return {

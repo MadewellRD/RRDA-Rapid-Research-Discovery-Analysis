@@ -50,7 +50,7 @@ export function createConsoleReadRouter(): Router {
 
     const windowFilter = `discovered_at >= NOW() - make_interval(days => $1)`;
 
-    const [totals, byLevel, byStatus, bySource, daily, latestJobs, asOf] = await Promise.all([
+    const [totals, byLevel, byStatus, bySource, daily, latestJobs, asOf, cycleCounts, lastCycle, dropCounts] = await Promise.all([
       pool.query(
         `SELECT COUNT(*)::int AS discoveries,
                 COUNT(*) FILTER (WHERE intelligence_level IS NULL)::int AS unscored,
@@ -91,6 +91,21 @@ export function createConsoleReadRouter(): Router {
          FROM scan_jobs ORDER BY source, started_at DESC`
       ),
       pool.query(`SELECT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS now`),
+      pool.query(
+        `SELECT outcome, COUNT(*)::int AS count FROM agent_cycles
+         WHERE started_at >= NOW() - make_interval(days => $1) GROUP BY outcome`,
+        [days]
+      ),
+      pool.query(
+        `SELECT started_at, finished_at, outcome, reason, error, proposal_id
+         FROM agent_cycles ORDER BY started_at DESC, id DESC LIMIT 1`
+      ),
+      pool.query(
+        `SELECT source, COUNT(*)::int AS count FROM scan_filter_drops
+         WHERE last_dropped_at >= NOW() - make_interval(days => $1)
+         GROUP BY source ORDER BY count DESC, source ASC`,
+        [days]
+      ),
     ]);
 
     const levels: Record<string, number> = {};
@@ -100,6 +115,15 @@ export function createConsoleReadRouter(): Router {
 
     const statuses: Record<string, number> = { discovered: 0, analyzed: 0, archived: 0 };
     for (const row of byStatus.rows) statuses[row.status as string] = row.count as number;
+
+    const cycleOutcomes: Record<string, number> = {
+      proposed: 0,
+      insufficient_signals: 0,
+      no_concept: 0,
+      duplicate: 0,
+      failed: 0,
+    };
+    for (const row of cycleCounts.rows) cycleOutcomes[row.outcome as string] = row.count as number;
 
     res.json({
       asOf: asOf.rows[0].now,
@@ -116,6 +140,25 @@ export function createConsoleReadRouter(): Router {
       },
       daily: daily.rows,
       latestJobs: latestJobs.rows,
+      // Stage 4: what the Innovation Agent did and what the keyword filter dropped.
+      agent: {
+        cycles: Object.values(cycleOutcomes).reduce((a, b) => a + b, 0),
+        byOutcome: cycleOutcomes,
+        lastCycle: lastCycle.rows[0]
+          ? {
+              startedAt: new Date(lastCycle.rows[0].started_at).toISOString(),
+              finishedAt: new Date(lastCycle.rows[0].finished_at).toISOString(),
+              outcome: lastCycle.rows[0].outcome,
+              reason: lastCycle.rows[0].reason,
+              error: lastCycle.rows[0].error,
+              proposalId: lastCycle.rows[0].proposal_id,
+            }
+          : null,
+      },
+      filter: {
+        dropped: dropCounts.rows.reduce((sum: number, r: { count: number }) => sum + r.count, 0),
+        bySource: dropCounts.rows,
+      },
     });
   });
 

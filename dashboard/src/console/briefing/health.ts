@@ -1,4 +1,4 @@
-import { Overview, Proposal, ScanJob } from '../api/types';
+import { CYCLE_OUTCOMES, CycleOutcome, Overview, Proposal, ScanJob } from '../api/types';
 import { formatAge } from '../app/time';
 
 /**
@@ -56,11 +56,46 @@ export function verdictSentence(waiting: number, inReview: number): Sentence {
   return { text: `${parts.join(' and ')}.` };
 }
 
-/** The agent writes its cycle outcomes to the log only, so a quiet agent cannot be told from a broken one. */
+/** Said when the server does not record agent cycles at all (before stage 4). */
 export const AGENT_GAP: Sentence = {
-  text: 'What the Innovation Agent did in each cycle is not recorded yet, so a quiet agent and a broken one look the same here.',
+  text: 'This server does not record what the Innovation Agent did in each cycle, so a quiet agent and a broken one look the same here.',
   gap: true,
 };
+
+const OUTCOME_PHRASE: Record<CycleOutcome, string> = {
+  proposed: 'wrote a proposal',
+  insufficient_signals: 'had too few signals',
+  no_concept: 'found nothing new',
+  duplicate: 'repeated an earlier proposal',
+  failed: 'failed',
+};
+
+const windowPhrase = (days: number) => (days === 1 ? 'last 24 hours' : `last ${days} days`);
+
+/** What the Innovation Agent did, from the cycles the server recorded. */
+export function agentSentences(overview: Overview, now: number): Sentence[] {
+  const agent = overview.agent;
+  if (!agent) return [AGENT_GAP];
+  const span = windowPhrase(overview.windowDays);
+  const last = agent.lastCycle;
+  if (agent.cycles === 0) {
+    return [
+      last
+        ? { text: `The Innovation Agent recorded no cycle in the ${span}. Its last one was ${formatAge(last.finishedAt, now)}: ${OUTCOME_PHRASE[last.outcome]}.`, failing: true }
+        : { text: 'No Innovation Agent cycle has been recorded yet. It records one after every 20 minute run.' },
+    ];
+  }
+  const parts = CYCLE_OUTCOMES.filter((o) => agent.byOutcome[o] > 0).map((o) => `${agent.byOutcome[o]} ${OUTCOME_PHRASE[o]}`);
+  const sentences: Sentence[] = [
+    { text: `The Innovation Agent ran ${plural(agent.cycles, 'cycle', 'cycles')} in the ${span}: ${parts.join(', ')}.`, failing: agent.byOutcome.failed === agent.cycles },
+  ];
+  if (last && last.outcome === 'failed') {
+    sentences.push({ text: `Its last cycle failed ${formatAge(last.finishedAt, now)}: ${last.error ?? 'no error text was recorded'}.`, failing: true });
+  } else if (last && last.outcome !== 'proposed' && last.reason) {
+    sentences.push({ text: `Its last cycle ${OUTCOME_PHRASE[last.outcome]} ${formatAge(last.finishedAt, now)}: ${last.reason}.` });
+  }
+  return sentences;
+}
 
 /** Proposals created in the last 24 hours, and whether the list may have been cut off before it reached back that far. */
 export function proposalsInLastDay(proposals: Proposal[], now: number, listLimit: number): { count: number; atLeast: boolean } {

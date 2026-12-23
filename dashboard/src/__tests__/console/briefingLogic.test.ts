@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_GAP, proposalsInLastDay, scannerSentences, scoringSentences, verdictSentence } from '../../console/briefing/health';
+import { AGENT_GAP, agentSentences, proposalsInLastDay, scannerSentences, scoringSentences, verdictSentence } from '../../console/briefing/health';
 import { FIRST_VISIT_HOURS, LAST_SEEN_KEY, newSince, readLastSeen, windowStart, writeLastSeen } from '../../console/briefing/since';
 import { verdictsFor } from '../../console/screens/ProposalCard';
 import type { DiscoverySummary, Overview, Proposal, ScanJob } from '../../console/api/types';
@@ -57,6 +57,42 @@ describe('scoring and verdict sentences', () => {
   });
   it('states the agent gap', () => {
     expect(AGENT_GAP.gap).toBe(true);
+  });
+});
+
+describe('agent sentences', () => {
+  const base = overview(0);
+  const withAgent = (agent: NonNullable<Overview['agent']>): Overview => ({ ...base, agent });
+  const zero = { proposed: 0, insufficient_signals: 0, no_concept: 0, duplicate: 0, failed: 0 };
+  const cycle = (over: Record<string, unknown>) => ({ startedAt: '2026-12-23T11:00:00Z', finishedAt: '2026-12-23T11:30:00Z', outcome: 'no_concept' as const, reason: 'nothing new', error: null, proposalId: null, ...over });
+
+  it('names the gap on a server that does not record cycles', () => {
+    expect(agentSentences(base, NOW)).toEqual([AGENT_GAP]);
+  });
+  it('says plainly when no cycle has ever been recorded', () => {
+    const s = agentSentences(withAgent({ cycles: 0, byOutcome: zero, lastCycle: null }), NOW);
+    expect(s).toEqual([{ text: 'No Innovation Agent cycle has been recorded yet. It records one after every 20 minute run.' }]);
+  });
+  it('flags an agent that recorded nothing in the window but has run before', () => {
+    const s = agentSentences(withAgent({ cycles: 0, byOutcome: zero, lastCycle: cycle({ finishedAt: '2026-12-21T12:00:00Z' }) }), NOW);
+    expect(s[0]).toMatchObject({ failing: true });
+    expect(s[0].text).toContain('recorded no cycle in the last 24 hours');
+  });
+  it('counts outcomes in a fixed order and gives the last cycle reason', () => {
+    const s = agentSentences(withAgent({ cycles: 4, byOutcome: { ...zero, proposed: 1, no_concept: 3 }, lastCycle: cycle({}) }), NOW);
+    expect(s[0].text).toBe('The Innovation Agent ran 4 cycles in the last 24 hours: 1 wrote a proposal, 3 found nothing new.');
+    expect(s[1].text).toContain('Its last cycle found nothing new');
+    expect(s[1].text).toContain('nothing new.');
+  });
+  it('marks a window where every cycle failed as failing, and quotes the last error', () => {
+    const s = agentSentences(withAgent({ cycles: 2, byOutcome: { ...zero, failed: 2 }, lastCycle: cycle({ outcome: 'failed', reason: null, error: 'model unreachable' }) }), NOW);
+    expect(s[0].failing).toBe(true);
+    expect(s[1]).toMatchObject({ failing: true });
+    expect(s[1].text).toContain('model unreachable');
+  });
+  it('uses the window length in the sentence', () => {
+    const s = agentSentences({ ...withAgent({ cycles: 1, byOutcome: { ...zero, proposed: 1 }, lastCycle: cycle({ outcome: 'proposed' }) }), windowDays: 7 }, NOW);
+    expect(s[0].text).toBe('The Innovation Agent ran 1 cycle in the last 7 days: 1 wrote a proposal.');
   });
 });
 

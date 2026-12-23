@@ -25,6 +25,25 @@ export type Overview = {
   };
   daily: Array<{ day: string; count: number; critical: number; maxThreat: number }>;
   latestJobs: ScanJob[];
+  /** Stage 4. Absent on servers before it. */
+  agent?: AgentActivity;
+  filter?: { dropped: number; bySource: Array<{ source: string; count: number }> };
+};
+
+export const CYCLE_OUTCOMES = ['proposed', 'insufficient_signals', 'no_concept', 'duplicate', 'failed'] as const;
+export type CycleOutcome = (typeof CYCLE_OUTCOMES)[number];
+
+export type AgentActivity = {
+  cycles: number;
+  byOutcome: Record<CycleOutcome, number>;
+  lastCycle: {
+    startedAt: string;
+    finishedAt: string;
+    outcome: CycleOutcome;
+    reason: string | null;
+    error: string | null;
+    proposalId: number | null;
+  } | null;
 };
 
 export type Plate = {
