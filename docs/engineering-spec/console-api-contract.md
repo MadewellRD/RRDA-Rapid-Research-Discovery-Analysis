@@ -1,6 +1,6 @@
 # Console API contract
 
-Status: stages 1 and 2 (C-01 to C-04, C-10, C-11) implemented. Stages 3 and 4 (C-12, C-15) are specified in the decision package and ship as separate PRs. Authority: DEC-20261223-008, ratified by Will on 2026-12-23. The machine-readable contract is `openapi.yaml`; this file records the rules behind it.
+Status: stages 1, 2 and 3 (C-01 to C-04, C-10, C-11, C-12) implemented. Stage 4 (C-15) is specified in the decision package and ships as its own PR. Authority: DEC-20261223-008, ratified by Will on 2026-12-23. The machine-readable contract is `openapi.yaml`; this file records the rules behind it.
 
 ## Rules for every console endpoint
 
@@ -27,6 +27,12 @@ C-10 `PUT /api/v1/admin/discoveries/{id}/mark` with `{ state: 'review' | 'none',
 C-11 `POST /api/v1/admin/discoveries/archive` with `{ ids: int[1..200] }`. One transaction, rows locked in id order. Response `{ archived, alreadyArchived, notFound }`. One-way: there is no restore (GL-33).
 
 Event table. The decision package named `discovery_mark_events`; the table is `discovery_events` with `event_type` in (`mark`, `archive`) because archive events from C-11 and the existing single archive endpoint belong in the same trail. A trigger refuses UPDATE and DELETE, so the trail is append-only below the application layer. The existing `PATCH /admin/discoveries/{id}/archive` now writes the same event in one statement; its response and idempotence are unchanged.
+
+## Stage 3
+
+C-12 proposal lifecycle. `PATCH /api/v1/admin/proposals/{id}` with `{ status, note? }` where status is `in_review`, `accepted` or `archived` and note is at most 500 characters. The state machine is proposed to in_review or archived, in_review to accepted or archived, accepted to archived; archived is terminal. Anything else is a 409 `{ error, status, allowedTransitions }`; a missing id is a 404. The row is locked (`SELECT ... FOR UPDATE`), updated and an event appended in one transaction. A repeated move is a 409 and writes no event, because the current status no longer allows it. Reads: `GET /api/v1/proposals/{id}` adds `allowedTransitions` and `events` (`previousStatus`, `newStatus`, `note`, `createdAt`); `GET /api/v1/proposals` gains `status`, `order` and `limit` (1 to 100) and keeps its default of the newest 20 as a bare array. Event table `proposal_events` is append-only: a trigger refuses UPDATE and DELETE.
+
+Not in this stage: the link from a proposal to the discoveries it was built from (the table stores that as free text), and any record of agent cycles that produced no proposal. Both need schema rulings and are named gaps.
 
 ## Named gaps
 
