@@ -1,5 +1,6 @@
 services:
   postgres:
+    restart: unless-stopped
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: rda_intelligence
@@ -27,6 +28,7 @@ services:
         condition: service_healthy
 
   api:
+    restart: unless-stopped
     build:
       context: .
       target: runtime
@@ -59,11 +61,14 @@ services:
         condition: service_completed_successfully
 
   scheduler:
+    # on-failure (not unless-stopped): the scheduler exits 0 when ENABLE_SCHEDULER=false.
+    restart: on-failure
     build:
       context: .
       target: runtime
     command: ["npm", "run", "start:scheduler"]
     environment:
+      ENABLE_SCHEDULER: ${ENABLE_SCHEDULER:-true}
       DATABASE_URL: ${DATABASE_URL:-postgresql://rda_user:rda_password@postgres:5432/rda_intelligence}
       LLM_PROVIDER: ${LLM_PROVIDER:-openai}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -95,6 +100,7 @@ services:
         condition: service_completed_successfully
 
   web:
+    restart: unless-stopped
     build: ./dashboard
     environment:
       VITE_RRDA_API_URL: ${VITE_RRDA_API_URL:-http://localhost:4000}

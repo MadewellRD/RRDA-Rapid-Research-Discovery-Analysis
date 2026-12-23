@@ -153,12 +153,12 @@ describe('registry invariants', () => {
     const text = files.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
     const unread = SETTINGS.filter((s) => !isRead(text, s.key)).map((s) => s.key);
     expect(unread, `registered keys with no reader: ${unread.join(', ')}`).toEqual([]);
-    expect(isRead(text, 'ENABLE_SCHEDULER')).toBe(false);
+    expect(isRead(text, 'ENABLE_AUTO_ANALYSIS')).toBe(false);
   });
 
   it('no retired key survives in the registry', () => {
     const keys = new Set(SETTINGS.map((s) => s.key));
-    for (const dead of ['SCAN_GITHUB', 'SCAN_HACKERNEWS', 'SCAN_REDDIT', 'SCAN_ARXIV', 'GITHUB_SCAN_FREQUENCY', 'HACKERNEWS_SCAN_FREQUENCY', 'REDDIT_SCAN_FREQUENCY', 'ARXIV_SCAN_FREQUENCY', 'ENABLE_SCHEDULER', 'ENABLE_AUTO_ANALYSIS', 'INNOVATION_CYCLE_MINUTES', 'LLM_DEFAULT_MODEL', 'LLM_CREATIVE_MODEL', 'CORS_ORIGIN']) {
+    for (const dead of ['SCAN_GITHUB', 'SCAN_HACKERNEWS', 'SCAN_REDDIT', 'SCAN_ARXIV', 'GITHUB_SCAN_FREQUENCY', 'HACKERNEWS_SCAN_FREQUENCY', 'REDDIT_SCAN_FREQUENCY', 'ARXIV_SCAN_FREQUENCY', 'ENABLE_AUTO_ANALYSIS', 'INNOVATION_CYCLE_MINUTES', 'LLM_DEFAULT_MODEL', 'LLM_CREATIVE_MODEL', 'CORS_ORIGIN']) {
       expect(keys.has(dead), dead).toBe(false);
     }
   });

@@ -28,7 +28,7 @@ describe('registry validation', () => {
   });
 
   it('every environment-only key is non-writable and every secret is registered as secret', () => {
-    expect(SETTINGS.filter((s) => s.apply === 'env-only').map((s) => s.key).sort()).toEqual(['API_KEY', 'CORS_ORIGINS', 'SETTINGS_MASTER_KEY']);
+    expect(SETTINGS.filter((s) => s.apply === 'env-only').map((s) => s.key).sort()).toEqual(['API_KEY', 'CORS_ORIGINS', 'ENABLE_SCHEDULER', 'SETTINGS_MASTER_KEY']);
     for (const key of ['OPENAI_API_KEY', 'SMTP_PASSWORD', 'SLACK_WEBHOOK_URL', 'GITHUB_TOKEN_1', 'GITHUB_TOKEN_2', 'SETTINGS_MASTER_KEY', 'API_KEY']) {
       expect(getDefinition(key)!.secret).toBe(true);
     }
@@ -109,11 +109,11 @@ describe('SettingsService writes', () => {
   it('rejects unknown, environment-only and invalid keys atomically, writing nothing', async () => {
     const db = createFakeSettingsDb();
     const service = new SettingsService(db, box());
-    const attempt = service.update({ SMTP_HOST: 'ok.example', ENABLE_SCHEDULER: 'false', CORS_ORIGINS: 'https://x', SETTINGS_MASTER_KEY: 'x', SMTP_PORT: '99999' });
+    const attempt = service.update({ SMTP_HOST: 'ok.example', ENABLE_AUTO_ANALYSIS: 'false', CORS_ORIGINS: 'https://x', SETTINGS_MASTER_KEY: 'x', SMTP_PORT: '99999' });
     await expect(attempt).rejects.toBeInstanceOf(SettingsRejectedError);
     const error = (await attempt.catch((e) => e)) as SettingsRejectedError;
     expect(error.errors.map((e) => [e.key, e.code])).toEqual([
-      ['ENABLE_SCHEDULER', 'unknown_key'],
+      ['ENABLE_AUTO_ANALYSIS', 'unknown_key'],
       ['CORS_ORIGINS', 'env_only'],
       ['SETTINGS_MASTER_KEY', 'env_only'],
       ['SMTP_PORT', 'invalid_value'],

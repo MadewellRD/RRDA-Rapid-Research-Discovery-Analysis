@@ -3,6 +3,7 @@ dotenv.config();
 
 import logger from '../logger.js';
 import { InnovationScheduler } from './InnovationScheduler.js';
+import { isSchedulerEnabled } from './enabled.js';
 import { startSettings, exitOnSettingsFailure } from '../config/bootstrap.js';
 
 /**
@@ -11,6 +12,11 @@ import { startSettings, exitOnSettingsFailure } from '../config/bootstrap.js';
  * dependencies.
  */
 async function main() {
+  if (!isSchedulerEnabled()) {
+    logger.info('ENABLE_SCHEDULER is disabled; scheduler process exiting without scheduling scans.');
+    return;
+  }
+
   // Database settings first; a secret that cannot be decrypted stops the process (fail closed).
   await startSettings('scheduler').catch(exitOnSettingsFailure);
 

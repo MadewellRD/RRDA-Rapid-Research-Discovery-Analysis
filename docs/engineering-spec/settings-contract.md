@@ -20,6 +20,7 @@ These cannot move into the database and the view says so (`writable: false`, `co
 | `SETTINGS_MASTER_KEY` | Encrypts the secrets, so it cannot be stored beside them. Also `SETTINGS_MASTER_KEY_VERSION` and `SETTINGS_MASTER_KEY_V<n>` for retired versions. |
 | `API_KEY` | Authenticates the admin API that edits settings. |
 | `CORS_ORIGINS` | Security control for which browser origins may call the API. |
+| `ENABLE_SCHEDULER` | Read by the scheduler entry point before settings load (PR 74), so a database value could never take effect. |
 
 `DATABASE_URL` is a deployment bootstrap value and is not listed.
 
@@ -89,7 +90,7 @@ AES-256-GCM per secret. A fresh 32-byte salt and 12-byte random nonce for every 
 
 ## Retired keys
 
-SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), ENABLE_SCHEDULER, ENABLE_AUTO_ANALYSIS, INNOVATION_CYCLE_MINUTES (no reader exists), LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
+SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), ENABLE_AUTO_ANALYSIS, INNOVATION_CYCLE_MINUTES (no reader exists; ENABLE_SCHEDULER had none either until PR 74 made it real, and it is registered as environment-only), LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
 
 ## Rotating the master key
 
@@ -108,6 +109,5 @@ A future rotation job must: open every `config_overrides.enc` row with the key v
 | --- | --- | --- |
 | No rotation job: nothing re-encrypts every secret under a new master key | The format and keyring already support rotation, so no migration is needed; a bulk job needs plaintext in one process and its own audit story, and there is no second key version to rotate to yet. What a rotation must do is in the section below | A rotation job, built when the first rotation is actually needed |
 | The old console's Configuration subtitle still says "applied on next scheduler cycle" | The console rebuild replaces that screen; editing it here would be thrown away | CON-05 and CON-10 |
-| ENABLE_SCHEDULER is not in the registry | On this branch nothing reads it. PR 74 makes it a real environment switch read by the scheduler entry point before settings load; once it merges it should be registered as an environment-only bool, or it stays a deliberate bootstrap exception | Follow-up after PR 74 merges |
 | `readBy` is declared, not derived | Which process constructs which reader is a code fact the registry states by hand | The registry invariant test covers that a reader exists, not which process |
 | Master key loss is unrecoverable by design | Secrets are encrypted at rest; there is no escrow | Operator backup of the key, documented in `.env.example` |
