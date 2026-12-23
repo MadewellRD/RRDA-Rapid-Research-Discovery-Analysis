@@ -12,7 +12,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6.svg)](https://www.typescriptlang.org)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ed.svg)](docker-compose.yml)
 [![LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20BitNet-orange.svg)](#llm-configuration)
-[![Sources](https://img.shields.io/badge/sources-GitHub%20%7C%20HN%20%7C%20Reddit%20%7C%20ArXiv-red.svg)](#scanners)
+[![Sources](https://img.shields.io/badge/sources-GitHub%20%7C%20HN%20%7C%20ArXiv-red.svg)](#scanners)
 [![Release](https://img.shields.io/github/v/tag/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis?label=release)](https://github.com/MadewellRD/RRDA-Rapid-Research-Discovery-Analysis/releases/tag/v2.0.0)
 
 **Rapid Research Discovery Analysis** — autonomous competitive intelligence for engineering teams.
@@ -23,7 +23,7 @@
 
 ---
 
-RRDA is a self-running intelligence pipeline that continuously collects public engineering signals from GitHub, Hacker News, Reddit, and ArXiv, scores each signal with an LLM, deep-analyzes high-value repositories, and synthesizes emerging trends into novel product proposals every 20 minutes — all without human intervention.
+RRDA is a self-running intelligence pipeline that continuously collects public engineering signals from GitHub, Hacker News, and ArXiv, scores each signal with an LLM, deep-analyzes high-value repositories, and synthesizes emerging trends into novel product proposals every 20 minutes — all without human intervention.
 
 It is not a news aggregator. It is an autonomous product manager that reads the internet so your team doesn't have to.
 
@@ -65,12 +65,12 @@ RRDA runs three concurrent loops:
 ┌────────────────────────────────────────────────────────┐
 │                    InnovationScheduler                 │
 │                                                        │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌────────┐  │
-│  │  GitHub  │  │    HN    │  │  Reddit  │  │ ArXiv  │  │
-│  │  15 min  │  │   1 hr   │  │   6 hr   │  │ daily  │  │
-│  └────┬─────┘  └────┬─────┘  └────┬─────┘  └───┬────┘  │
-│       │             │             │            │       │
-│       └─────────────┴─────────────┴────────────┘       │
+│  ┌──────────┐  ┌──────────┐  ┌────────┐               │
+│  │  GitHub  │  │    HN    │  │ ArXiv  │               │
+│  │  15 min  │  │   1 hr   │  │ daily  │               │
+│  └────┬─────┘  └────┬─────┘  └───┬────┘               │
+│       │             │            │                    │
+│       └─────────────┴────────────┘                    │
 │                         │                              │
 │              Domain keyword filter                     │
 │                         │                              │
@@ -285,7 +285,7 @@ Require `x-api-key` header. Return `401` if the key is wrong, `503` if `API_KEY`
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/v1/admin/scans` | Trigger a manual scan. Body: `{ "source": "github" \| "hackernews" \| "reddit" \| "arxiv" }`. Returns a job ID immediately; scan runs asynchronously. |
+| `POST` | `/api/v1/admin/scans` | Trigger a manual scan. Body: `{ "source": "<scanner id>" }`. Returns a job ID immediately; scan runs asynchronously. |
 | `GET` | `/api/v1/admin/config` | Read all 27 config keys. Secret values are masked as `••••••••`. Add `?reveal=1` to return plain values (use with care). |
 | `PATCH` | `/api/v1/admin/config` | Update one or more config keys. Body: flat key/value object. Values equal to `••••••••` are skipped. Returns `{ ok, updated[], skipped[] }`. |
 
@@ -322,9 +322,8 @@ All commands require `.env` to be present and `DATABASE_URL` to be set.
 ```bash
 npm run scan:github    # GitHub trending + search
 npm run scan:hn        # Hacker News front page + Show HN
-npm run scan:reddit    # Configured subreddits
 npm run scan:arxiv     # cs.AI, cs.LG, cs.SE, cs.CL
-npm run scan:all       # All four sources sequentially
+npm run scan:all       # Every enabled scanner sequentially
 ```
 
 ### Deep analysis
@@ -357,7 +356,7 @@ npm run seed:demo    # Seed the database with synthetic data for UI exploration
 
 The `InnovationScheduler` (`src/scheduler/InnovationScheduler.ts`, started by `src/scheduler/index.ts`) owns all background cron jobs. It runs as a separate process from the API.
 
-**Scanners are configuration, not code.** The scanner set, each scanner's parameters, its cron schedule and its enabled flag live in the `scanner_configs` table (seeded with GitHub, Hacker News, Reddit and ArXiv) and are managed through `/api/v1/scanners` (admin key required). The scheduler polls `scanner_configs` every `SCANNER_CONFIG_POLL_MS` (default 30 s, max 60 s) and creates, replaces or destroys each scanner's cron task as rows are added, changed, disabled or deleted, with no restart. A row whose config no longer validates is unscheduled and logged rather than run on stale settings.
+**Scanners are configuration, not code.** The scanner set, each scanner's parameters, its cron schedule and its enabled flag live in the `scanner_configs` table (seeded with GitHub, Hacker News, ArXiv and a retired Reddit row, see below) and are managed through `/api/v1/scanners` (admin key required). The scheduler polls `scanner_configs` every `SCANNER_CONFIG_POLL_MS` (default 30 s, max 60 s) and creates, replaces or destroys each scanner's cron task as rows are added, changed, disabled or deleted, with no restart. A row whose config no longer validates is unscheduled and logged rather than run on stale settings.
 
 Each scanner has its own overlap guard keyed by its id: if a scan is still in progress when its next cron fires, the new run is skipped rather than queued. Every run records `last_run_at`, `last_run_status`, `last_run_error` and a derived health status on its row, which `GET /api/v1/scanners` reports. On SIGINT/SIGTERM the scheduler stops polling, destroys every cron task and waits up to `SCHEDULER_SHUTDOWN_GRACE_MS` (default 30 s) for in-flight scans before closing the database pool.
 
@@ -365,11 +364,12 @@ Each scanner has its own overlap guard keyed by its id: if a scan is still in pr
 |---|---|---|---|
 | GitHub scan | Every 15 minutes | PT | `scanner_configs` row `github` |
 | HackerNews scan | Every hour | PT | `scanner_configs` row `hackernews` |
-| Reddit scan | Every 6 hours | PT | `scanner_configs` row `reddit` |
 | ArXiv scan | Daily at midnight | PT | `scanner_configs` row `arxiv` |
 | Innovation Agent | Every 20 minutes | PT | fixed |
 | Daily digest | 8 AM daily | PT | fixed |
 | Weekly report | 9 AM every Monday | PT | fixed |
+
+**Retired source: Reddit.** The Reddit scanner is disabled and no longer part of the pipeline. Reddit ended self-service API keys on 11 November 2025, stopped accepting new public API access requests on 31 October 2026, requires apps to register by 12 January 2027 and ends the public API in March 2027, with AI/ML use needing explicit permission. The unauthenticated JSON endpoint the scanner used returns HTTP 403. The `reddit` row stays in `scanner_configs` with `enabled = false`, the scanner code is kept, and discoveries already collected from Reddit are untouched, so the retirement is reversible: enabling the row from the Scanners tab turns it back on, and rolling back migration `1796320000000_retire-reddit-scanner` does the same. Sources for the dates are in the project's G-18 findings and are secondary reports of Reddit's announcements.
 
 The older `SCAN_*` and `*_SCAN_FREQUENCY` keys in the `config` table are not read by the scheduler; `scanner_configs` is the only source of scanner configuration.
 
@@ -439,7 +439,7 @@ migrations/
   scanners/
     GitHubScanner.ts         Trending repos + keyword search via Octokit
     HackerNewsScanner.ts     Front page + Show HN via Algolia API
-    RedditScanner.ts         Subreddit hot posts via Reddit JSON API
+    RedditScanner.ts         Retired source, kept so the disabled row still validates
     ArxivScanner.ts          Category feeds via ArXiv Atom API
     run.ts                   CLI runner for manual scans
   scheduler/
