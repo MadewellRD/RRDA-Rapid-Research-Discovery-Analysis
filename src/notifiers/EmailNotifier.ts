@@ -1,5 +1,6 @@
 import logger from '../logger.js';
 import nodemailer from 'nodemailer';
+import { getSetting } from '../config/settings.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 
 export interface EmailConfig {
@@ -16,22 +17,25 @@ export class EmailNotifier {
   private transporter: any;
   private fromAddress: string;
   private fromName: string;
-  private toAddress: string;
+
+  /** ALERT_EMAIL is a live setting, so it is read at each send. */
+  private get toAddress(): string {
+    return getSetting('ALERT_EMAIL') || 'alerts@example.com';
+  }
 
   constructor(config?: EmailConfig) {
     const smtpConfig = config || {
-      host: process.env.SMTP_HOST || 'smtp.example.com',
-      port: parseInt(process.env.SMTP_PORT || '587'),
-      user: process.env.SMTP_USER || '',
-      password: process.env.SMTP_PASSWORD || '',
-      from: process.env.SMTP_USER || '',
+      host: getSetting('SMTP_HOST') || 'smtp.example.com',
+      port: parseInt(getSetting('SMTP_PORT') || '587'),
+      user: getSetting('SMTP_USER') || '',
+      password: getSetting('SMTP_PASSWORD') || '',
+      from: getSetting('SMTP_USER') || '',
       fromName: process.env.EMAIL_FROM_NAME || 'RRDA Intelligence',
       secure: process.env.SMTP_SECURE === 'true',
     };
 
     this.fromAddress = smtpConfig.from;
     this.fromName = smtpConfig.fromName;
-    this.toAddress = process.env.ALERT_EMAIL || 'alerts@example.com';
 
     if (!smtpConfig.user || !smtpConfig.password) {
       logger.warn('⚠️  Email not configured');
