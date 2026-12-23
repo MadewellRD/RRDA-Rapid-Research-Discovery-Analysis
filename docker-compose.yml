@@ -1,3 +1,34 @@
+# Environment shared by the processes that fetch and analyse repositories
+# (scheduler and the one-off cli service), so a CLI run sees exactly what the
+# scheduler sees.
+x-worker-environment: &worker-environment
+  ENABLE_SCHEDULER: ${ENABLE_SCHEDULER:-true}
+  DATABASE_URL: ${DATABASE_URL:-postgresql://rda_user:rda_password@postgres:5432/rda_intelligence}
+  LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  BITNET_BASE_URL: ${BITNET_BASE_URL:-http://host.docker.internal:8080/v1}
+  BITNET_MODEL: ${BITNET_MODEL:-bitnet-b1.58-2B-4T}
+  SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:-}
+  SETTINGS_MASTER_KEY_VERSION: ${SETTINGS_MASTER_KEY_VERSION:-1}
+  SETTINGS_MASTER_KEY_V1: ${SETTINGS_MASTER_KEY_V1:-}
+  SETTINGS_MASTER_KEY_V2: ${SETTINGS_MASTER_KEY_V2:-}
+  SETTINGS_MASTER_KEY_V3: ${SETTINGS_MASTER_KEY_V3:-}
+  GITHUB_TOKEN_1: ${GITHUB_TOKEN_1:-}
+  GITHUB_TOKEN_2: ${GITHUB_TOKEN_2:-}
+  GITHUB_USERNAME_1: ${GITHUB_USERNAME_1:-}
+  GITHUB_USERNAME_2: ${GITHUB_USERNAME_2:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-RRDA Intelligence}
+  ALERT_EMAIL: ${ALERT_EMAIL:-}
+  SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+  # Fixed: this is where the clones volume is mounted in the worker image.
+  CLONES_DIRECTORY: /app/clones
+  MAX_CLONE_SIZE_MB: ${MAX_CLONE_SIZE_MB:-500}
+  CLONE_RETENTION_HOURS: ${CLONE_RETENTION_HOURS:-4}
+
 services:
   postgres:
     restart: unless-stopped
@@ -72,34 +103,31 @@ services:
     restart: on-failure
     build:
       context: .
-      target: runtime
-    command: ["npm", "run", "start:scheduler"]
-    environment:
-      ENABLE_SCHEDULER: ${ENABLE_SCHEDULER:-true}
-      DATABASE_URL: ${DATABASE_URL:-postgresql://rda_user:rda_password@postgres:5432/rda_intelligence}
-      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      BITNET_BASE_URL: ${BITNET_BASE_URL:-http://host.docker.internal:8080/v1}
-      BITNET_MODEL: ${BITNET_MODEL:-bitnet-b1.58-2B-4T}
-      SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:-}
-      SETTINGS_MASTER_KEY_VERSION: ${SETTINGS_MASTER_KEY_VERSION:-1}
-      SETTINGS_MASTER_KEY_V1: ${SETTINGS_MASTER_KEY_V1:-}
-      SETTINGS_MASTER_KEY_V2: ${SETTINGS_MASTER_KEY_V2:-}
-      SETTINGS_MASTER_KEY_V3: ${SETTINGS_MASTER_KEY_V3:-}
-      GITHUB_TOKEN_1: ${GITHUB_TOKEN_1:-}
-      GITHUB_TOKEN_2: ${GITHUB_TOKEN_2:-}
-      GITHUB_USERNAME_1: ${GITHUB_USERNAME_1:-}
-      GITHUB_USERNAME_2: ${GITHUB_USERNAME_2:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-RRDA Intelligence}
-      ALERT_EMAIL: ${ALERT_EMAIL:-}
-      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
-      CLONES_DIRECTORY: ${CLONES_DIRECTORY:-./clones}
-      MAX_CLONE_SIZE_MB: ${MAX_CLONE_SIZE_MB:-500}
-      CLONE_RETENTION_HOURS: ${CLONE_RETENTION_HOURS:-4}
+      target: worker
+    command: ["node", "dist/scheduler/index.js"]
+    volumes:
+      - clones:/app/clones
+    environment: *worker-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # One-off commands (scans, deep analysis, alerts, demo data) in the worker
+  # image, which has git and the clones volume. Not started by `docker compose
+  # up`. Usage, with the compiled script as the argument:
+  #   docker compose run --rm cli dist/scripts/run-deep-analysis.js 10
+  #   docker compose run --rm cli dist/scanners/run.js all
+  cli:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: worker
+    entrypoint: ["node"]
+    environment: *worker-environment
+    volumes:
+      - clones:/app/clones
     depends_on:
       postgres:
         condition: service_healthy
@@ -118,3 +146,4 @@ services:
 
 volumes:
   pgdata:
+  clones:

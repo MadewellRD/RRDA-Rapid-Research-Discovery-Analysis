@@ -351,6 +351,23 @@ npm run alerts:weekly    # Send the weekly report immediately
 npm run seed:demo    # Seed the database with synthetic data for UI exploration
 ```
 
+### In Docker
+
+The stack has two images built from one Dockerfile. The API image is lean: no git, no clones directory. The scheduler and the `cli` service use the `worker` image, which adds git and a writable clones volume (`/app/clones`) and runs as the unprivileged `node` user. The CLI commands run compiled, as plain `node dist/...`, so nothing needs `tsx`. The `cli` service sits in the `tools` profile, so `docker compose up` does not start it. It gets the scheduler's environment.
+
+```bash
+docker compose run --rm cli dist/scanners/run.js all                  # scan:all
+docker compose run --rm cli dist/scanners/run.js github               # scan:github (any scanner id)
+docker compose run --rm cli dist/scripts/run-deep-analysis.js 10      # deep-analysis, up to 10
+docker compose run --rm cli dist/scripts/run-deep-analysis.js --id 42 # deep-analysis:id
+docker compose run --rm cli dist/scripts/test-alerts.js               # alerts:test
+docker compose run --rm cli dist/scripts/send-digest.js               # alerts:digest
+docker compose run --rm cli dist/scripts/send-weekly-report.js        # alerts:weekly
+docker compose run --rm cli dist/scripts/seed-demo.js                 # seed:demo
+```
+
+`scripts/docker-smoke.sh` builds both images and checks the above: no git in the API image, git and a writable clones directory in the worker image, the compiled scripts start under `node`, and a real shallow clone works. Run it with the "Docker smoke" workflow or directly. A clone is never executed: deep analysis only reads files and counts lines.
+
 ---
 
 ## Scheduler internals
@@ -447,6 +464,9 @@ migrations/
   scripts/
     seed-demo.ts             Demo data seeder
     run-deep-analysis.ts     CLI for on-demand deep analysis
+    test-alerts.ts           Slack or Teams + email connectivity tester
+    send-digest.ts           Send the daily digest now
+    send-weekly-report.ts    Send the weekly report now
   server/
     app.ts                   Express app — all routes, admin middleware, config endpoints
     index.ts                 HTTP server entrypoint
@@ -464,7 +484,7 @@ dashboard/
 
 scripts/
   deploy.sh                  Reference systemd deploy script
-  test-alerts.ts             Slack + email connectivity tester
+  docker-smoke.sh            Builds the api and worker images and checks them (G-09)
 
 .env.example                 All environment variables with defaults and descriptions
 docker-compose.yml           Three-service stack: postgres, api, web
