@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApiKey } from '../hooks/useApiKey';
-import { Home } from '../screens/Home';
+import { Briefing } from '../screens/Briefing';
+import { Discoveries } from '../screens/Discoveries';
 import { Shell } from './Shell';
 import { useRoute } from './routes';
 
@@ -11,7 +12,8 @@ export function ConsoleApp() {
 
   return (
     <Shell route={route} caption={caption} apiKeySet={apiKey !== ''} onSetKey={setApiKey} onClearKey={clearApiKey}>
-      {route === 'home' ? <Home apiKey={apiKey} onCaption={setCaption} /> : null}
+      {route === 'briefing' ? <Briefing apiKey={apiKey} onCaption={setCaption} /> : null}
+      {route === 'discoveries' ? <Discoveries apiKey={apiKey} onCaption={setCaption} /> : null}
     </Shell>
   );
 }

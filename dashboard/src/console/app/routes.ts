@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 
 /** Console routes live under `#/`. Anything else in the hash belongs to the classic console. */
-export type RouteId = 'home';
+export type RouteId = 'briefing' | 'discoveries';
 
 export const ROUTES: ReadonlyArray<{ id: RouteId; path: string; label: string }> = [
-  { id: 'home', path: '/', label: 'Home' },
+  { id: 'briefing', path: '/', label: 'Briefing' },
+  { id: 'discoveries', path: '/discoveries', label: 'Discoveries' },
 ];
 
 export function isConsoleHash(hash: string): boolean {
@@ -13,7 +14,7 @@ export function isConsoleHash(hash: string): boolean {
 
 export function routeFromHash(hash: string): RouteId {
   const path = hash.replace(/^#/, '') || '/';
-  return ROUTES.find((r) => r.path === path)?.id ?? 'home';
+  return ROUTES.find((r) => r.path === path)?.id ?? 'briefing';
 }
 
 export function useRoute(): RouteId {

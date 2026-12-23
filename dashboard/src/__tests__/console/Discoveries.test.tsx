@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Home } from '../../console/screens/Home';
+import { Discoveries as Home } from '../../console/screens/Discoveries';
 
 type Route = (url: URL, init?: RequestInit) => { status: number; body: unknown } | undefined;
 
@@ -57,7 +57,7 @@ function install(overrides: Route = () => undefined) {
 beforeEach(() => sessionStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
-describe('Home', () => {
+describe('Discoveries', () => {
   it('shows the summary line, the selected discovery, the ranked list and scanner status from the API', async () => {
     install();
     const onCaption = vi.fn();
