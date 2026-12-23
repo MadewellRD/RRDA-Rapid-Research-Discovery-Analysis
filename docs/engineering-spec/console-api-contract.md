@@ -1,6 +1,6 @@
 # Console API contract
 
-Status: stage 1 (C-01 to C-04) implemented. Stages 2 to 4 (C-10, C-11, C-12, C-15) are specified in the decision package and ship as separate PRs. Authority: DEC-20261223-008, ratified by Will on 2026-12-23. The machine-readable contract is `openapi.yaml`; this file records the rules behind it.
+Status: stages 1 and 2 (C-01 to C-04, C-10, C-11) implemented. Stages 3 and 4 (C-12, C-15) are specified in the decision package and ship as separate PRs. Authority: DEC-20261223-008, ratified by Will on 2026-12-23. The machine-readable contract is `openapi.yaml`; this file records the rules behind it.
 
 ## Rules for every console endpoint
 
@@ -19,6 +19,14 @@ C-02 `GET /api/v1/discoveries/plate`. Classified, non-archived discoveries as `p
 C-03 `GET /api/v1/discoveries` gains `status`, `sort` (`discovered_at`, `threat`, `opportunity`), `dir`. It keeps `page` and `limit` offset paging. Ties break on `id` descending so pages are stable. There is no keyset cursor.
 
 C-04 `GET /api/v1/jobs` gains `source`, `status`, `limit` (1 to 100, default 20) and `before` (ISO 8601 `started_at`). `GET /api/v1/jobs/{id}` returns one job or 404. Job ids are strings.
+
+## Stage 2
+
+C-10 `PUT /api/v1/admin/discoveries/{id}/mark` with `{ state: 'review' | 'none', note?: string <= 500 }`. Stored in `discovery_marks`. Clearing stores `none`, never deletes the row. Same state and note again is a no-op (`changed: false`, no event). Archived discoveries are 409. Missing is 404. Reads gain `mark` on `GET /discoveries` and `GET /discoveries/{id}` (plus `mark_note`), a `mark=review` filter on the list, and `totals.markedForReview` on the overview. The plate payload is unchanged.
+
+C-11 `POST /api/v1/admin/discoveries/archive` with `{ ids: int[1..200] }`. One transaction, rows locked in id order. Response `{ archived, alreadyArchived, notFound }`. One-way: there is no restore (GL-33).
+
+Event table. The decision package named `discovery_mark_events`; the table is `discovery_events` with `event_type` in (`mark`, `archive`) because archive events from C-11 and the existing single archive endpoint belong in the same trail. A trigger refuses UPDATE and DELETE, so the trail is append-only below the application layer. The existing `PATCH /admin/discoveries/{id}/archive` now writes the same event in one statement; its response and idempotence are unchanged.
 
 ## Named gaps
 

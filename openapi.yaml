@@ -97,6 +97,10 @@ paths:
           in: query
           description: Filter by intelligence_level (case-insensitive, matched uppercase).
           schema: { type: string, example: "CRITICAL" }
+        - name: mark
+          in: query
+          description: "Only \"review\" is accepted. Returns discoveries the operator marked for review (C-10)."
+          schema: { type: string, enum: [review] }
         - name: source
           in: query
           description: Filter by source name (github, hackernews, reddit, arxiv).
@@ -344,6 +348,125 @@ paths:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429":
           description: Too many requests
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Admin endpoints disabled (API_KEY not configured)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/discoveries/{id}/mark:
+    put:
+      tags: [Admin]
+      summary: Set or clear the review mark on a discovery
+      description: >
+        C-10. Idempotent: repeating the same state and note returns changed=false
+        and writes nothing. A change appends one row to the append-only
+        discovery_events table in the same transaction. Clearing stores state
+        "none" and keeps the history. Archived discoveries cannot be marked (409).
+        Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [state]
+              properties:
+                state: { type: string, enum: [review, none] }
+                note: { type: string, nullable: true, maxLength: 500 }
+      responses:
+        "200":
+          description: Mark state after the call
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [discoveryId, state, note, updatedAt, changed]
+                properties:
+                  discoveryId: { type: integer }
+                  state: { type: string, enum: [review, none] }
+                  note: { type: string, nullable: true }
+                  updatedAt: { type: string, format: date-time, nullable: true }
+                  changed: { type: boolean }
+        "400":
+          description: Invalid id or body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or wrong API key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Discovery not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Discovery is archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Admin endpoints disabled (API_KEY not configured)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/discoveries/archive:
+    post:
+      tags: [Admin]
+      summary: Archive many discoveries at once
+      description: >
+        C-11. Up to 200 ids in one transaction. Archiving is terminal and
+        one-way. Idempotent: ids already archived or missing are reported, not
+        errors. One archive event is appended per discovery changed.
+        Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Result per id
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [archived, alreadyArchived, notFound]
+                properties:
+                  archived: { type: array, items: { type: integer } }
+                  alreadyArchived: { type: array, items: { type: integer } }
+                  notFound: { type: array, items: { type: integer } }
+        "400":
+          description: Invalid body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or wrong API key
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
@@ -1018,6 +1141,7 @@ components:
           properties:
             discoveries: { type: integer }
             unscored: { type: integer, description: Rows with no intelligence_level. }
+            markedForReview: { type: integer, description: Non-archived discoveries with an active review mark (C-10). }
         window:
           type: object
           properties:

@@ -20,6 +20,7 @@ import { createSettingsRouter } from './settingsRoutes.js';
 import { SettingsRejectedError, SettingsService } from '../config/SettingsService.js';
 import { getSetting, SECRET_MASK } from '../config/settings.js';
 import { createConsoleReadRouter, JOB_COLUMNS } from './consoleRoutes.js';
+import { createConsoleAdminRouter } from './consoleAdminRoutes.js';
 import { DISCOVERY_STATUSES } from '../types/index.js';
 
 dotenv.config();
@@ -282,14 +283,28 @@ export function createApp(appDeps: AppDeps = {}) {
     }
     const orderBy = `${sortColumns[sortKey]} ${dirKey.toUpperCase()}, id DESC`;
 
+    if (req.query.mark !== undefined) {
+      if (String(req.query.mark) !== 'review') {
+        res.status(400).json({ error: 'mark must be review' });
+        return;
+      }
+      where.push(`m.state = 'review'`);
+    }
+
     const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const countResult = await pool.query(`SELECT COUNT(*)::int AS count FROM discoveries ${whereClause}`, params);
+    const markJoin = `LEFT JOIN discovery_marks m ON m.discovery_id = discoveries.id AND m.state = 'review'`;
+    const countResult = await pool.query(
+      `SELECT COUNT(*)::int AS count FROM discoveries ${markJoin} ${whereClause}`,
+      params
+    );
 
     params.push(limit, offset);
     const result = await pool.query(
       `SELECT id, source, url, title, description, stars, forks, upvotes, comments,
-              discovered_at, intelligence_level, threat_score, opportunity_score, status
+              discovered_at, intelligence_level, threat_score, opportunity_score, status,
+              m.state AS mark
        FROM discoveries
+       ${markJoin}
        ${whereClause}
        ORDER BY ${orderBy}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -307,7 +322,13 @@ export function createApp(appDeps: AppDeps = {}) {
   app.get('/api/v1/discoveries/:id', async (req: Request, res: Response) => {
     const pool = getPool();
     const discoveryId = Number.parseInt(String(req.params.id), 10);
-    const discovery = await pool.query('SELECT * FROM discoveries WHERE id = $1', [discoveryId]);
+    const discovery = await pool.query(
+      `SELECT d.*, m.state AS mark, m.note AS mark_note
+       FROM discoveries d
+       LEFT JOIN discovery_marks m ON m.discovery_id = d.id AND m.state = 'review'
+       WHERE d.id = $1`,
+      [discoveryId]
+    );
 
     if (discovery.rows.length === 0) {
       res.status(404).json({ error: 'Discovery not found' });
@@ -468,8 +489,17 @@ export function createApp(appDeps: AppDeps = {}) {
       return;
     }
 
+    // The event row and the status change are one statement, so they cannot
+    // disagree. An already-archived row writes no event and stays idempotent.
     const result = await pool.query(
-      `UPDATE discoveries SET status = 'archived' WHERE id = $1 RETURNING id, status`,
+      `WITH prev AS (SELECT id, status FROM discoveries WHERE id = $1 FOR UPDATE),
+            ev AS (
+              INSERT INTO discovery_events (discovery_id, event_type, previous_state, new_state)
+              SELECT id, 'archive', status, 'archived' FROM prev WHERE status <> 'archived'
+              RETURNING 1
+            ),
+            upd AS (UPDATE discoveries SET status = 'archived' WHERE id IN (SELECT id FROM prev) RETURNING id, status)
+       SELECT id, status FROM upd`,
       [discoveryId]
     );
 
@@ -480,6 +510,9 @@ export function createApp(appDeps: AppDeps = {}) {
 
     res.json(result.rows[0]);
   });
+
+  // Console writes (C-10, C-11): behind the admin key and limiter above.
+  app.use('/api/v1/admin', createConsoleAdminRouter());
 
   // ─── Settings endpoints (DEC-20261223-007) ────────────────────────
   // The registry (src/config/registry.ts) is the contract: a key is listed and

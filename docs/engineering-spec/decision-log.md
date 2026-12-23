@@ -1054,6 +1054,31 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 ---
 
+## DEC-20261223-009
+
+- **RRDA component and decision statement**: Console Home map. (1) Build two behaviours on data and endpoints that already exist: "what changed" heat (density of the last 24 hours against the previous week, computed in the browser from two reads of `/api/v1/discoveries/plate` with different `since`) and brush to act (box select on the map, then bulk archive and marks through C-11 and C-10 as ratified in DEC-20261223-008). (2) Record the topic map as roadmap item UPG-61 in the backlog, so the idea lives where the roadmap lives. Engagement as mark size is not built: it adds a column to the C-02 payload, which is a contract change and goes to Will first.
+- **Tier and tolerance basis**: Tier 1, Normal. Both behaviours use existing data and endpoints already ratified in DEC-20261223-008, change no API contract, and are reversible by reverting the PR. Adding a backlog item is a re-prioritisation inside the declared roadmap. Ratified by the coordinator session (PM Desk) on 2026-12-23, notified in the same output. The topic map itself needs a schema change and a new public read, which is Tier 2 and is not decided here.
+- **Framework basis**: Scrum Guide (backlog refinement: the idea becomes an ordered, dependency-named item); ITIL 4 change enablement (standard change inside an approved contract); PRINCE2 manage by exception (the Tier 2 part is held for a decision package).
+- **Ground truth queried**: `src/database/schema.sql` and `migrations/` on 2026-12-23: the only vector column is `innovation_proposals.concept_embedding vector(1536)`; `discoveries` has no embedding. UPG-17's acceptance assumes discovery embeddings that do not exist, recorded in UPG-61 as a named gap. The local LLM server serves a chat model only.
+- **Action**: UPG-61 added to `upgrades-roadmap.md` (backlog 12 to 13, total 60 to 61). A short read of the roadmap against `schema.sql` found three planning defects, each now flagged on its own item: UPG-17 assumes discovery embeddings that do not exist, depends on no embedding provider (UPG-44 is Sprint 12), and types discovery ids as UUID although `discoveries.id` is an integer; UPG-14 redefines the existing `deep_analyses` table with UUID ids; UPG-42 names a `classification` column that does not exist (the column is `intelligence_level`). UPG-17 cannot start until the embedding column and provider exist. Re-sequencing is left to the PM desk. Frontend work follows the API stage that ships C-10 and C-11.
+- **Reversibility**: Reversible. Revert the PR; UPG-61 can be removed or rescheduled.
+- **Owner and review trigger**: PM Desk console thread. Reopens when Sprint 3 scoring lands (revisit UPG-61 placement), or if a decision to add engagement to the plate payload is requested.
+
+
+---
+
+## DEC-20261223-010
+
+- **RRDA component and decision statement**: Upgrades roadmap sequencing. Move UPG-44 (embedding provider abstraction) from Sprint 12 to Sprint 5, ahead of UPG-17, and make it an explicit dependency of UPG-17, UPG-18, UPG-19 and UPG-21 (UPG-61 already lists it). Supersedes the "re-sequencing left to the PM desk" line in DEC-20261223-009, which stays as written.
+- **Tier and tolerance basis**: Tier 2, Exception. A schedule shift across sprints with no declared tolerance band defaults to Tier 2. The decision is Will's, not a recommendation and not a PM ratification: his words were "move it", in answer to the recommendation to move UPG-44 ahead of UPG-17.
+- **Framework basis**: PRINCE2 manage by exception (owner decision on a stage-plan change); Scrum Guide (backlog ordering by dependency); PMBOK 7 Planning domain.
+- **Ground truth queried**: `src/database/schema.sql`, `migrations/` and `InnovationAgent.ts` on 2026-12-23 (see DEC-20261223-009): `discoveries` has no embedding column, embedding code is hardcoded to OpenAI, `deep_analyses` already exists with integer ids, a `correlations` table with `INT[]` already exists.
+- **Action**: In `upgrades-roadmap.md`: UPG-44 moved to Sprint 5 (Sprint 5 now holds UPG-14, 15, 16, 44; Sprint 12 now holds UPG-42, 43, 45, 46, 47, 48). UPG-17, 18, 19 and 21 list UPG-44 as a dependency. The Sprint 5-6 gate gains one line proving the provider works on a local endpoint. Displaced: no item was pushed out. Sprint 5 gains one item inside its half-week, so that sprint carries the schedule risk and Sprint 12 gains one item of slack; no tolerance band exists to measure it against. UPG-17 now owns the additive `discoveries.embedding` migration (previously unowned) and UPG-61 reuses it. Two acceptance criteria that contradicted the schema were corrected as removals of wrong instructions, not scope changes: UPG-17 `correlation_clusters.discovery_ids` is `INT[]` (was `UUID[]`), and UPG-14 extends the existing `deep_analyses` table with integer ids (was a UUID redefinition). Open for UPG-17's audit gate: reconcile `correlation_clusters` with the existing `correlations` table. Tracker rows updated to match.
+- **Reversibility**: Reversible. Edit the roadmap; no code or schema has changed.
+- **Owner and review trigger**: Will. Reopens if Sprint 5 slips by more than its declared half-week, or if the embedding model chosen for the local server changes dimensions.
+
+---
+
 ## DEC-20261223-003
 
 - **RRDA component and decision statement**: Sprint 1-2 Gate (Gate 1, scanner layer validated) is closed. Authority: Will, Tier 2, confirmed in the project thread on 2026-12-23 at 04:20 UTC ("Gate 1 can Close"). Recorded, not PM-ratified. The gate closes with one carried risk: the Reddit scanner receives HTTP 403 from upstream.

@@ -53,7 +53,9 @@ export function createConsoleReadRouter(): Router {
     const [totals, byLevel, byStatus, bySource, daily, latestJobs, asOf] = await Promise.all([
       pool.query(
         `SELECT COUNT(*)::int AS discoveries,
-                COUNT(*) FILTER (WHERE intelligence_level IS NULL)::int AS unscored
+                COUNT(*) FILTER (WHERE intelligence_level IS NULL)::int AS unscored,
+                (SELECT COUNT(*)::int FROM discovery_marks m JOIN discoveries d ON d.id = m.discovery_id
+                  WHERE m.state = 'review' AND d.status <> 'archived') AS "markedForReview"
          FROM discoveries`
       ),
       pool.query(
@@ -105,6 +107,7 @@ export function createConsoleReadRouter(): Router {
       totals: {
         discoveries: totals.rows[0].discoveries,
         unscored: totals.rows[0].unscored,
+        markedForReview: totals.rows[0].markedForReview,
       },
       window: {
         byLevel: levels,
