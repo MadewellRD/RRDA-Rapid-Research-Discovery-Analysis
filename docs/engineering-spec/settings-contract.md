@@ -91,12 +91,23 @@ AES-256-GCM per secret. A fresh 32-byte salt and 12-byte random nonce for every 
 
 SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), ENABLE_SCHEDULER, ENABLE_AUTO_ANALYSIS, INNOVATION_CYCLE_MINUTES (no reader exists), LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
 
+## Rotating the master key
+
+Today, by hand, with no downtime beyond a restart:
+
+1. Generate a new key (`openssl rand -base64 32`). Set `SETTINGS_MASTER_KEY` to it and `SETTINGS_MASTER_KEY_VERSION` to the next integer. Keep the old key as `SETTINGS_MASTER_KEY_V<old version>`. Compose passes `SETTINGS_MASTER_KEY_V1` to `V3`; a fourth retired version needs one more line in `docker-compose.yml`.
+2. Restart both the api and the scheduler. Both read the old and the new key; stored secrets still open under the old one.
+3. Save each secret again through `PATCH /api/v1/admin/settings` (the operator supplies the value). Each save seals under the new version. `encryption.keyVersionsInUse` in the view shows which versions remain.
+4. When `keyVersionsInUse` lists only the new version, remove the old key from the environment.
+
+A future rotation job must: open every `config_overrides.enc` row with the key version it records, seal it again under the active version with a fresh salt and nonce, and verify by opening the new ciphertext before committing; run in one transaction, so a failure leaves every row unchanged; refuse to start if any recorded key version is missing from the environment; write one `config_audit` row per secret with actor `rotation` and no values; be idempotent, so a second run changes nothing; and report the versions still in use. It runs where the master keys are available, which is a process with the environment, not the browser.
+
 ## Named gaps
 
 | Gap | Reason | Closes with |
 | --- | --- | --- |
-| No operator command or endpoint that re-encrypts every secret under a new master key | Rotation works by keeping the old key as `SETTINGS_MASTER_KEY_V<n>` and saving each secret again; a bulk job needs plaintext in one process and an audit story of its own | A rotation job, when a second key version exists to rotate to |
+| No rotation job: nothing re-encrypts every secret under a new master key | The format and keyring already support rotation, so no migration is needed; a bulk job needs plaintext in one process and its own audit story, and there is no second key version to rotate to yet. What a rotation must do is in the section below | A rotation job, built when the first rotation is actually needed |
 | The old console's Configuration subtitle still says "applied on next scheduler cycle" | The console rebuild replaces that screen; editing it here would be thrown away | CON-05 and CON-10 |
-| ENABLE_SCHEDULER is not a working switch | Nothing in the code ever read it; the scheduler is a separate service and is started or stopped as one | A scheduler pause feature, if wanted, as its own item |
+| ENABLE_SCHEDULER is not in the registry | On this branch nothing reads it. PR 74 makes it a real environment switch read by the scheduler entry point before settings load; once it merges it should be registered as an environment-only bool, or it stays a deliberate bootstrap exception | Follow-up after PR 74 merges |
 | `readBy` is declared, not derived | Which process constructs which reader is a code fact the registry states by hand | The registry invariant test covers that a reader exists, not which process |
 | Master key loss is unrecoverable by design | Secrets are encrypted at rest; there is no escrow | Operator backup of the key, documented in `.env.example` |
