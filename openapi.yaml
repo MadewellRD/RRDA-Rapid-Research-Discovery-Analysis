@@ -248,7 +248,14 @@ paths:
     get:
       tags: [Reports]
       summary: List innovation proposals
-      description: Most recent 20 AI-generated innovation proposals.
+      description: >
+        AI-generated innovation proposals, newest first. Default is the most
+        recent 20. C-12 adds status, order and limit (1 to 100); unknown values
+        are a 400.
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [proposed, in_review, accepted, archived] } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
         "200":
           description: OK
@@ -257,6 +264,119 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/InnovationProposal" }
+        "400":
+          description: Invalid query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/proposals/{id}:
+    get:
+      tags: [Reports]
+      summary: One proposal with its status history
+      description: >
+        C-12. The proposal, the statuses it may move to now, and every status
+        change recorded for it in order.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/InnovationProposal"
+                  - type: object
+                    required: [allowedTransitions, events]
+                    properties:
+                      allowedTransitions:
+                        type: array
+                        items: { type: string, enum: [in_review, accepted, archived] }
+                      events:
+                        type: array
+                        items:
+                          type: object
+                          required: [previousStatus, newStatus, note, createdAt]
+                          properties:
+                            previousStatus: { type: string }
+                            newStatus: { type: string }
+                            note: { type: string, nullable: true }
+                            createdAt: { type: string, format: date-time }
+        "400":
+          description: Invalid id
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Proposal not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/proposals/{id}:
+    patch:
+      tags: [Admin]
+      summary: Move a proposal to a new status
+      description: >
+        C-12. proposed to in_review or archived; in_review to accepted or
+        archived; accepted to archived. archived is terminal. Any other move is
+        a 409 that names the allowed statuses. Each change appends one row to
+        the append-only proposal_events table in the same transaction.
+        Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, enum: [in_review, accepted, archived] }
+                note: { type: string, maxLength: 500, nullable: true }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, previousStatus, status, note, changedAt, allowedTransitions]
+                properties:
+                  id: { type: integer }
+                  previousStatus: { type: string }
+                  status: { type: string }
+                  note: { type: string, nullable: true }
+                  changedAt: { type: string, format: date-time }
+                  allowedTransitions:
+                    type: array
+                    items: { type: string }
+        "400":
+          description: Invalid id or body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Proposal not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Transition not allowed from the current status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, status, allowedTransitions]
+                properties:
+                  error: { type: string }
+                  status: { type: string }
+                  allowedTransitions:
+                    type: array
+                    items: { type: string }
   /api/v1/sources:
     get:
       tags: [Sources]

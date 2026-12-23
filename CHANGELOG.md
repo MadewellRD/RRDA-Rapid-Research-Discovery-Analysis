@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Console read API (DEC-20261223-008, stage 1): `GET /api/v1/overview`, `GET /api/v1/discoveries/plate` and `GET /api/v1/jobs/{id}`. Aggregates are computed from live rows; unclassified rows are counted as unscored and never given a level.
 - `GET /api/v1/discoveries` accepts `status`, `sort` (`discovered_at`, `threat`, `opportunity`) and `dir`, with a deterministic `id` tiebreak. Unknown values are a 400. Default order is unchanged.
 - `GET /api/v1/jobs` accepts `source`, `status`, `limit` (1 to 100) and `before`. Default response is unchanged.
+- Proposal lifecycle (DEC-20261223-008, stage 3, C-12): `PATCH /api/v1/admin/proposals/{id}` moves a proposal through proposed, in_review, accepted and archived; any move outside the state machine is a 409 naming the allowed statuses. `GET /api/v1/proposals/{id}` returns the proposal, its allowed transitions and its history; `GET /api/v1/proposals` gains `status`, `order` and `limit`. Every change appends to the new append-only `proposal_events` table in the same transaction.
 - Contract tests run against a real in-process Postgres (PGlite) with the repository's migrations applied.
 
 ## [2.0.0] - 2026-12-03

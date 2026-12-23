@@ -17,6 +17,7 @@ import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { Discovery } from '../types/index.js';
 import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
 import { createConsoleReadRouter, JOB_COLUMNS } from './consoleRoutes.js';
+import { createProposalAdminRouter, createProposalReadRouter } from './proposalRoutes.js';
 import { DISCOVERY_STATUSES } from '../types/index.js';
 
 dotenv.config();
@@ -334,17 +335,7 @@ export function createApp(appDeps: AppDeps = {}) {
     res.json(result.rows);
   });
 
-  app.get('/api/v1/proposals', async (_req: Request, res: Response) => {
-    const pool = getPool();
-    const result = await pool.query(
-      `SELECT id, name, concept, problem_statement, inspiration_sources, target_users,
-              capabilities, novelty_score, reasoning, status, created_at
-       FROM innovation_proposals
-       ORDER BY created_at DESC
-       LIMIT 20`
-    );
-    res.json(result.rows);
-  });
+  app.use('/api/v1/proposals', createProposalReadRouter());
 
   app.get('/api/v1/sources', async (_req: Request, res: Response) => {
     const pool = getPool();
@@ -475,6 +466,9 @@ export function createApp(appDeps: AppDeps = {}) {
 
     res.json(result.rows[0]);
   });
+
+  // Proposal lifecycle (C-12): behind the admin key and limiter.
+  app.use('/api/v1/admin/proposals', createProposalAdminRouter());
 
   // ─── Config endpoints ─────────────────────────────────────────────
 

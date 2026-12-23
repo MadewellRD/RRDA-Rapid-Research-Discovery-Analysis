@@ -1,6 +1,6 @@
 # Console API contract
 
-Status: stage 1 (C-01 to C-04) implemented. Stages 2 to 4 (C-10, C-11, C-12, C-15) are specified in the decision package and ship as separate PRs. Authority: DEC-20261223-008, ratified by Will on 2026-12-23. The machine-readable contract is `openapi.yaml`; this file records the rules behind it.
+Status: stages 1 and 3 (C-01 to C-04, C-12) implemented in their own PRs; stage 2 (C-10, C-11) is in review. Stages 2 to 4 (C-10, C-11, C-12, C-15) are specified in the decision package and ship as separate PRs. Authority: DEC-20261223-008, ratified by Will on 2026-12-23. The machine-readable contract is `openapi.yaml`; this file records the rules behind it.
 
 ## Rules for every console endpoint
 
@@ -19,6 +19,12 @@ C-02 `GET /api/v1/discoveries/plate`. Classified, non-archived discoveries as `p
 C-03 `GET /api/v1/discoveries` gains `status`, `sort` (`discovered_at`, `threat`, `opportunity`), `dir`. It keeps `page` and `limit` offset paging. Ties break on `id` descending so pages are stable. There is no keyset cursor.
 
 C-04 `GET /api/v1/jobs` gains `source`, `status`, `limit` (1 to 100, default 20) and `before` (ISO 8601 `started_at`). `GET /api/v1/jobs/{id}` returns one job or 404. Job ids are strings.
+
+## Stage 3
+
+C-12 proposal lifecycle. `PATCH /api/v1/admin/proposals/{id}` with `{ status, note? }` where status is `in_review`, `accepted` or `archived` and note is at most 500 characters. The state machine is proposed to in_review or archived, in_review to accepted or archived, accepted to archived; archived is terminal. Anything else is a 409 `{ error, status, allowedTransitions }`; a missing id is a 404. The row is locked (`SELECT ... FOR UPDATE`), updated and an event appended in one transaction. A repeated move is a 409 and writes no event, because the current status no longer allows it. Reads: `GET /api/v1/proposals/{id}` adds `allowedTransitions` and `events` (`previousStatus`, `newStatus`, `note`, `createdAt`); `GET /api/v1/proposals` gains `status`, `order` and `limit` (1 to 100) and keeps its default of the newest 20 as a bare array. Event table `proposal_events` is append-only: a trigger refuses UPDATE and DELETE.
+
+Not in this stage: the link from a proposal to the discoveries it was built from (the table stores that as free text), and any record of agent cycles that produced no proposal. Both need schema rulings and are named gaps.
 
 ## Named gaps
 
