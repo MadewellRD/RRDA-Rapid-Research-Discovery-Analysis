@@ -1041,6 +1041,20 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Owner and review trigger**: PM Desk coordinator. Reopens if the local model or hardware changes (re-measure and adjust the variable), or if a scoring call is seen to hang past the limit in production.
 ---
 
+## DEC-20261223-013
+
+- **RRDA component and decision statement**: Capability gap G-06. The README says the domain relevance filter runs before every LLM call. It ran only in the scheduler: the dashboard "Trigger scan" (`POST /api/v1/admin/scans`) and the CLI (`npm run scan:*`) sent every raw item to the model. The filter itself matched by substring, so `ai` matched "main", "said" and "maintain" and `cli` matched "climate", which let most off-topic text through. There is now one filter module (`src/core/domainFilter.ts`) used by all three paths, and it matches whole words with an optional plural suffix.
+- **Tier and tolerance basis**: Tier 1, Normal. Internal behavior, reversible, no API, schema or scoring-interface change. The matching change is a behavior change that reduces what reaches the model; it is reversible and the dropped count is logged on every path (persisting those counts is G-07). Ratified by the PM coordinator under its 2026-12-23 ordering ruling; Will asked for these gaps to be closed in code.
+- **Framework basis**: DevOps/SRE change management (small reversible change, one PR); ITIL 4 change enablement (normal change); PMBOK 7 risk performance domain (a documented cost control that did not apply on two paths, one of which re-scored every item on every manual scan at about 258 s per call on the local model).
+- **Ground truth queried**: `InnovationScheduler.ts:349` (the only call site of `isRelevant`), `app.ts` `runScan` and `scanners/run.ts` (no filter) on origin/main 1afc6f0. New API-level test fails on the old code (3 assessments instead of 1) and passes here. Not measured: recall and drop rate on real stored data, because the database for this stack was not queried in this thread; the README no longer states a percentage. As of 2026-12-23.
+- **Action**: `isRelevant` and the keyword list moved to `src/core/domainFilter.ts` (scheduler re-exports `isRelevant`); `runScan` and `run.ts` filter before scoring and log the dropped count; four inflections that plain pluralisation does not reach added (`agentic`, `libraries`, `nodejs`, `reactjs`). README: keyword count corrected to "about 90" (89), the unmeasured "80 to 90%" removed, and the three scan paths named. The sentence "stored as NOISE" is G-07 and is left for that change.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens if the labelled fixture shows a recall regression on real data, or when G-07 lands (counts become visible).
+
+---
+
+---
+
 ## DEC-20261223-011
 
 - **RRDA component and decision statement**: `src/analyzers/RepoCloner.ts` and `src/analyzers/DeepAnalysisPipeline.ts`, finding S-1 of the capability gap register. The deep-analysis clone step built its git command as one shell string, `git clone "<url>" "<path>"`, and ran it through a shell, where `<url>` is `discoveries.url` exactly as a scanner stored it. Those URLs are not trusted: Hacker News submitters, RSS feeds and operator-defined API scanners all choose them. The only gate was a substring test for `github.com`, which a URL such as `https://example.test/?r=github.com$(command)` passes. A shell evaluates `$(...)`, backticks and a closing quote followed by `;` or `&` before git runs, so a crafted URL could execute commands on the machine running deep analysis, with that process's privileges and environment (including database credentials and API keys). Today the only trigger is the manual `npm run deep-analysis` CLI, so the flaw was latent. It would have become remotely triggerable by unattended input as soon as deep analysis was scheduled (register row G-01), which is why this fix ships before, and must stay ahead of, any scheduled deep analysis.
@@ -1331,3 +1345,40 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: `src/llm/slotTest.ts`, `src/server/llmRoutes.ts`, mount in `app.ts`, guard in `InnovationAgent.ts`, `openapi.yaml`, CHANGELOG, contract addendum, README and `.env.example`.
 - **Reversibility**: Reversible. Revert the PR; nothing stores state.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens when the console wires the test button, or if an operator needs a non-1536 embedding model (needs a migration, a Tier 2 change).
+
+---
+
+## DEC-20261224-003
+
+- **RRDA component and decision**: G-06, ruled and extended. Will chose "Build it" on a decision card on 2026-12-24 for one keyword filter on the scheduled, dashboard and command-line scan paths. This record supersedes the hold in DEC-20261223-013 (built, not pushed) and adds one thing that record could not: since console stage 4 the scheduler writes every dropped item to `scan_filter_drops`, so the manual scan API and the CLI now write to it through the same function (`src/core/filterDrops.ts`, extracted from the scheduler), with scanner ids `<scanner id>` and `cli`. The matching change is the whole-word filter in DEC-20261223-013.
+- **Tier and tolerance basis**: Tier 1 by content (internal behaviour, no API, schema or scoring-interface change), held for Will's ruling and now ruled by his own tap.
+- **Framework basis**: DevOps/SRE change management (small reversible change); ITIL 4 change enablement (normal change); PMBOK 7 risk domain (a documented cost control that did not apply on two paths).
+- **Ground truth queried**: origin/main after PRs 112 and 113; the scheduler's `scan_filter_drops` write; the manual scan test and the stage 4 drop-record tests. Tests: manual scan records exactly the two dropped items with the scanner id, `filterRelevant` returns the dropped list, `recordFilterDrops` clips, de-duplicates and never throws; the stage 4 tests now call the shared function. Backend suite passed. Not done: skipping items already stored on manual scans (the brief mentions re-scoring; Will's card did not include it). As of 2026-12-24.
+- **Action**: as above, plus tests.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens if the drop log shows recall problems, or when UPG-36 prunes it.
+
+---
+
+## DEC-20261224-004
+
+- **RRDA component and decision**: G-07, README only. The README said off-topic items are "stored as NOISE and skipped". Console stage 4 already records them in `scan_filter_drops` instead, so the sentence is corrected to say that. Will chose "Correct the sentence" on a decision card on 2026-12-24 over storing NOISE rows.
+- **Tier and tolerance basis**: Tier 1, documentation, reversible. Ruled by Will (README corrections beyond G-15 and G-22 were not approved before).
+- **Framework basis**: ITIL 4 change enablement (standard change); PMBOK 7 delivery domain.
+- **Ground truth queried**: `InnovationScheduler.ts`, `scan_filter_drops` migration, README line on the domain filter. As of 2026-12-24.
+- **Action**: README domain filter paragraph (also "about 90 keywords, matched by whole word").
+- **Reversibility**: Reversible.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens if NOISE rows are wanted later.
+
+---
+
+## DEC-20261224-005
+
+- **RRDA component and decision**: G-08, docker-compose forwards the documented environment settings. Will chose "Build it" on a decision card on 2026-12-24. Added to the worker anchor (scheduler and cli): `LLM_TIMEOUT_SECONDS`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, `SMTP_SECURE`, `SCANNER_CONFIG_POLL_MS`, `SCHEDULER_SHUTDOWN_GRACE_MS`, `SCANNER_PRIVATE_HOST_ALLOWLIST`, `NODE_ENV`, `LOG_LEVEL`. Added to the api: `LLM_TIMEOUT_SECONDS`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, `SCANNER_TEST_TIMEOUT_MS`, `SCANNER_PRIVATE_HOST_ALLOWLIST`, `NODE_ENV`, `LOG_LEVEL`. A test (`composeEnv.test.ts`) fails when `.env.example` documents a name that no process receives, unless it is excused with a reason in the test.
+- **Tier and tolerance basis**: Tier 2 (security-bearing: it lets an operator set the private-host allow-list and production mode in Docker). Ruled by Will's card. Defaults preserve today's behaviour: empty values fall back to the code defaults, `NODE_ENV` stays unset unless the operator sets it, `SMTP_SECURE` defaults false, `LOG_LEVEL` info. Named gap: `${env:NAME}` references in Generic API scanner headers still need one compose line per variable, and compose now says so in a comment.
+- **Framework basis**: ITIL 4 change enablement (normal change); DevOps/SRE change management (defaults unchanged, rollback by revert); PMBOK 7 delivery domain.
+- **Ground truth queried**: `docker-compose.yml`, `.env.example`, `process.env` readers in `src`, `InnovationScheduler.ts` `envInt`, `networkGuard.ts`, `slots.ts`. Test: six cases including that the scheduler and cli environments are identical and `NODE_ENV` defaults to empty. Not verified: a live `docker compose up` with these values (no Docker daemon in this thread). As of 2026-12-24.
+- **Action**: `docker-compose.yml`, `composeEnv.test.ts`, README LLM section sentence and `.env.example` comment corrected to match.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens when a new documented environment setting is added or the operator reports a setting that still does not apply.
+

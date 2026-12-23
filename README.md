@@ -51,7 +51,7 @@ It is not a news aggregator. It is an autonomous product manager that reads the 
 
 RRDA runs three concurrent loops:
 
-**1. Scan loop** — four scanners run on configurable cron schedules and pull raw signals from public sources. Each signal passes through a domain relevance filter (checking against ~60 keywords covering AI, devtools, infrastructure, enterprise) before any LLM call is made. This keeps token costs near zero for off-topic noise.
+**1. Scan loop** — four scanners run on configurable cron schedules and pull raw signals from public sources. Each signal passes through a domain relevance filter (whole-word match against about 90 keywords covering AI, devtools, infrastructure, enterprise) before any LLM call is made, whether the scan comes from the scheduler, the dashboard or the CLI. This keeps token costs near zero for off-topic noise.
 
 **2. Assessment loop** — signals that pass the domain filter are sent to the LLM for scoring. Each discovery receives a threat score (0–10), an opportunity score (0–10), and an intelligence classification: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or `NOISE`. HIGH and CRITICAL GitHub repositories are queued for deep analysis — the system clones the repo, counts lines of code by language, identifies architecture patterns and framework dependencies, and generates a competitive summary. The scheduler does this by itself every ten minutes, up to `DEEP_ANALYSIS_MAX_PER_RUN` repositories at a time (default 2) while `ENABLE_AUTO_ANALYSIS` is on (the default). A repository that fails three times, or failed in the last six hours, is skipped. It needs the worker image, which has git and a writable clones volume.
 
@@ -105,7 +105,7 @@ RRDA runs three concurrent loops:
 
 **Key design decisions:**
 
-- The domain filter runs before every LLM call. GitHub trending alone can surface hundreds of repositories per scan; without filtering, the LLM cost scales linearly with source volume. With filtering, 80–90% of off-topic results are dropped for free.
+- The domain filter runs before every LLM call. GitHub trending alone can surface hundreds of repositories per scan; without filtering, the LLM cost scales linearly with source volume. With filtering, off-topic results are dropped before any model call and cost nothing.
 - The LLM abstraction layer supports both OpenAI and any local OpenAI-compatible server (BitNet, Ollama, etc.). High-volume clustering tasks can run on a free local model; creative synthesis uses a paid, more capable model. The mix is configurable per-model in the config table.
 - Job state is persisted in Postgres (`scan_jobs` table), not in memory, so job history survives restarts. Manual scans run inside the API process, so run one API instance: on startup any job still `queued` or `running` is marked `failed` as interrupted.
 - The Innovation Agent's duplicate check uses pgvector cosine similarity on `text-embedding-3-small` embeddings. This replaces an earlier approach that appended all recent proposals into a context string — a pattern that would eventually blow the context window and cost significant tokens at scale.
@@ -249,7 +249,7 @@ When `SMTP_SECURE=false` and `SMTP_PORT=587`, the transporter forces `requireTLS
 
 ### LLM configuration
 
-RRDA calls a model for five tasks, called slots: `scoring`, `clustering`, `synthesis` (the Innovation Agent's creative pass), `deep_analysis` and `embeddings`. With nothing set beyond the provider, every slot uses one endpoint, and the models are the ones below. In the Docker stack, `docker-compose.yml` forwards only `LLM_PROVIDER`, `OPENAI_API_KEY`, `BITNET_BASE_URL` and `BITNET_MODEL` from `.env`; every other model setting in this section is set in the console settings screen, which stores it in the database.
+RRDA calls a model for five tasks, called slots: `scoring`, `clustering`, `synthesis` (the Innovation Agent's creative pass), `deep_analysis` and `embeddings`. With nothing set beyond the provider, every slot uses one endpoint, and the models are the ones below. In the Docker stack, `docker-compose.yml` forwards `LLM_PROVIDER`, `OPENAI_API_KEY`, `BITNET_BASE_URL`, `BITNET_MODEL`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL` and `LLM_TIMEOUT_SECONDS` from `.env`; the named endpoints and slots below are set in the console settings screen, which stores them in the database.
 
 - **Scoring and clustering**: `INNOVATION_MODEL` (default `gpt-4o-mini`; `BITNET_MODEL` when `LLM_PROVIDER=bitnet`). High-volume, cost-sensitive.
 - **Synthesis and deep analysis**: `INNOVATION_CREATIVE_MODEL` (default `gpt-4o`; `BITNET_MODEL` in `bitnet` mode). Low-volume, quality-sensitive.
@@ -402,7 +402,7 @@ Each scanner has its own overlap guard keyed by its id: if a scan is still in pr
 
 The older `SCAN_*` and `*_SCAN_FREQUENCY` keys in the `config` table are not read by the scheduler; `scanner_configs` is the only source of scanner configuration.
 
-**Domain filter** — before any LLM call, each discovery's title and description are checked against ~60 domain keywords across five categories: AI/ML, devtools, cloud infrastructure, enterprise software, and the development ecosystem. Discoveries that don't match any keyword are stored as `NOISE` and skipped. This is the primary cost control mechanism.
+**Domain filter** — before any LLM call, each discovery's title and description are checked, by whole word, against about 90 domain keywords across five categories: AI/ML, devtools, cloud infrastructure, enterprise software, and the development ecosystem. Discoveries that don't match any keyword are skipped and recorded in the filter-drop log (`scan_filter_drops`, one row per distinct item with a repeat count), which the console briefing summarises, so you can audit what the filter ignored. This is the primary cost control mechanism.
 
 ---
 
