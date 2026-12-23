@@ -531,7 +531,7 @@ npx tsc --noEmit     # Type check without output
 cd dashboard && npm run build  # Dashboard build check
 ```
 
-CI runs both checks on every push to `main` and `develop`.
+CI runs the backend and frontend checks on GitHub-hosted runners for every pull request and every push to `main` and `develop`. Pushes to `main` and `develop` also run both checks on the project's self-hosted Windows runner. Pull requests never run on the self-hosted runner.
 
 ---
 

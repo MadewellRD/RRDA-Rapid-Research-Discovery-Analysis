@@ -1040,3 +1040,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Reversibility**: Reversible. Revert the PR. Reverting reintroduces the vulnerability.
 - **Dependency**: G-01 (scheduled deep analysis) must not land before this change. Recorded in the gap register.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens if any other code path spawns a process from stored or scanner-supplied text, or before G-01 merges.
+
+---
+
+## DEC-20261223-017
+
+- **RRDA component and decision statement**: Capability gap G-21 (CI). Both CI jobs ran only on the self-hosted `[self-hosted, windows, rrda]` runner, so a contributor's fork pull request had no runner to run on, every pull request queued behind one serial machine (9 to 15 minutes each), and untrusted pull request code would execute on a self-hosted machine in a public repository. Pull request checks now run on GitHub-hosted `ubuntu-latest`. The self-hosted Windows jobs remain as separate jobs that run only on pushes to `main` and `develop` and on manual dispatch.
+- **Tier and tolerance basis**: Tier 1, Normal, on Will's ruling "G-21: Open - MUST HAPPEN" (2026-12-23). The change reduces exposure (the self-hosted runner no longer executes pull request code); it adds no new access and no secrets. The check names `Backend` and `Frontend` are unchanged, so any branch protection that requires them keeps working.
+- **Framework basis**: DevOps/SRE change management (blast-radius limit: untrusted code leaves the self-hosted host; rollback-first: revert the workflow file); ITIL 4 change enablement (normal change); PMBOK 7 risk performance domain (public repository with a self-hosted runner is a standing risk).
+- **Ground truth queried**: `.github/workflows/ci.yml` on origin/main before the change; the open pull request queue on one serial runner (PRs 91, 92, 93 queued for hours); backend suite (27 files), dashboard tests, dashboard build, and `npm audit --audit-level=high` on both packages all run clean on Linux in this environment. As of 2026-12-23.
+- **Action**: `backend` and `frontend` jobs run on `ubuntu-latest` for every event; `backend-windows` and `frontend-windows` keep the previous self-hosted steps with `if: github.event_name != 'pull_request'`; `workflow_dispatch` added. README CI sentence rewritten. Not verified until this pull request's own checks run on the hosted runners.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens if a hosted check fails for a reason that only the Windows runner reproduces (then the Windows job becomes required on main), or if the repository setting for fork pull request workflows needs a maintainer approval policy decision.
