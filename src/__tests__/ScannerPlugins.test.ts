@@ -164,8 +164,25 @@ describe('ScannerPlugin.healthCheck() (UPG-01)', () => {
     vi.stubEnv('GITHUB_USERNAME_2', '');
     const health = await new GitHubScanner().healthCheck();
     expect(health.healthy).toBe(false);
-    expect(health.message).toMatch(/No GitHub tokens/);
+    expect(health.message).toMatch(/no GitHub token configured\. Set GITHUB_TOKEN_1/);
     expect(Number.isNaN(Date.parse(health.checkedAt))).toBe(false);
+  });
+
+  it('GitHub: a token alone is enough, and a missing token is named as the missing field (DEF-20261222-002)', async () => {
+    vi.stubEnv('GITHUB_TOKEN_1', 'token');
+    vi.stubEnv('GITHUB_USERNAME_1', '');
+    vi.stubEnv('GITHUB_TOKEN_2', '');
+    vi.stubEnv('GITHUB_USERNAME_2', '');
+    const tokenOnly = new GitHubScanner();
+    vi.spyOn(tokenOnly, 'checkRateLimit').mockResolvedValue({ remaining: 4985, limit: 5000, reset: new Date() });
+    expect((await tokenOnly.healthCheck()).healthy).toBe(true);
+
+    vi.stubEnv('GITHUB_TOKEN_1', '');
+    vi.stubEnv('GITHUB_USERNAME_1', 'rrda-bot-1');
+    const usernameOnly = await new GitHubScanner().healthCheck();
+    expect(usernameOnly.healthy).toBe(false);
+    expect(usernameOnly.message).toContain('GITHUB_USERNAME_1 is set but GITHUB_TOKEN_1 is empty');
+    expect(usernameOnly.message).not.toMatch(/tokens configured/);
   });
 
   it('GitHub: healthy when tokens exist and quota remains, unhealthy when exhausted', async () => {
