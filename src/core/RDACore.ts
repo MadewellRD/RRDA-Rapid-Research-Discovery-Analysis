@@ -5,6 +5,7 @@ import { GitHubScanner } from '../scanners/GitHubScanner.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 import { getPool } from '../database/pool.js';
 import { createLLMClient, getDefaultModel, isLocalProvider } from '../llm/client.js';
+import { AssessmentValidationError, parseAssessment } from './assessmentSchema.js';
 
 // Load env vars
 dotenv.config();
@@ -84,15 +85,40 @@ Respond with valid JSON (no markdown):
   "shouldAnalyzeDeep": true
 }`;
 
-    const completion = await this.llm.chat.completions.create({
+    const first = await this.llm.chat.completions.create({
       model: getDefaultModel(),
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.3,
     });
+    this.logCost(first);
+    const firstReply = first.choices[0]?.message?.content ?? '';
 
-    let content = completion.choices[0].message.content!;
-    content = this.cleanJsonResponse(content);
+    // G-12: the reply is validated, never trusted. An invalid reply is sent back
+    // once with the exact problems listed (one extra call at most), then rejected.
+    try {
+      return parseAssessment(firstReply);
+    } catch (err) {
+      if (!(err instanceof AssessmentValidationError)) throw err;
+      logger.warn(`   Assessment reply rejected (${err.issues.join('; ')}), asking the model to repair it once`);
 
+      const repair = await this.llm.chat.completions.create({
+        model: getDefaultModel(),
+        messages: [
+          { role: 'user', content: prompt },
+          { role: 'assistant', content: firstReply.slice(0, 2000) },
+          {
+            role: 'user',
+            content: `Your previous reply could not be used: ${err.issues.join('; ')}. Reply again with ONLY the JSON object described above, with level exactly one of CRITICAL, HIGH, MEDIUM, LOW, NOISE and both scores numbers from 0 to 10.`,
+          },
+        ],
+        temperature: 0,
+      });
+      this.logCost(repair);
+      return parseAssessment(repair.choices[0]?.message?.content ?? '');
+    }
+  }
+
+  private logCost(completion: { usage?: { total_tokens?: number } | null }): void {
     if (isLocalProvider()) {
       logger.info(`   💰 Local inference (free)`);
     } else {
@@ -100,8 +126,6 @@ Respond with valid JSON (no markdown):
       const cost = (tokens * 0.00000015).toFixed(6);
       logger.info(`   💰 Assessment cost: $${cost}`);
     }
-
-    return JSON.parse(content);
   }
 
   async storeDiscovery(discovery: Discovery, assessment: IntelligenceLevel): Promise<number> {
