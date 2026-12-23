@@ -276,7 +276,7 @@ All endpoints return JSON. Admin endpoints require `x-api-key: <API_KEY>` or `Au
 | `GET` | `/api/v1/discoveries/:id` | Single discovery with attached deep analysis if available |
 | `GET` | `/api/v1/reports/deep-analyses` | Most recent 20 deep analysis reports |
 | `GET` | `/api/v1/proposals` | Most recent 20 Innovation Agent proposals |
-| `GET` | `/api/v1/sources` | Source health: scan frequency, last scan, total and recent (7-day) discovery counts |
+| `GET` | `/api/v1/sources` | Scanner health: one entry per configured scanner with its schedule, last run time and outcome, and total and recent (7-day) discovery counts |
 | `GET` | `/api/v1/jobs` | Most recent 20 manual scan jobs |
 
 ### Admin endpoints

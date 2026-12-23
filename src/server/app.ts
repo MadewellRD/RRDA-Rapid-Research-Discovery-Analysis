@@ -46,6 +46,40 @@ function toInt(value: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+/**
+ * G-10: source health is read from the scanner configuration and its recorded
+ * run state (scanner_configs.last_run_*), which the scheduler updates on every
+ * run, not from the old `sources` table that only manual API scans wrote.
+ *
+ * A discovery is attributed to a scanner when its source is the scanner's own
+ * label (config.source), its derived label (`<kind>:<id>`), its id (the built-in
+ * scanners emit their id, or their id plus a suffix such as github_trending or
+ * hackernews_show). The field names are the existing /api/v1/sources contract;
+ * last_run_status, last_run_error and health are additive.
+ */
+export const SOURCE_HEALTH_SQL = `
+  SELECT sc.scanner_id AS name,
+         sc.scanner_type AS category,
+         sc.enabled,
+         sc.schedule AS scan_frequency,
+         sc.last_run_at AS last_scan,
+         COALESCE(c.total, 0) AS total_discoveries,
+         COALESCE(c.recent, 0) AS recent_discoveries,
+         sc.last_run_status,
+         sc.last_run_error,
+         sc.last_health AS health
+  FROM scanner_configs sc
+  LEFT JOIN LATERAL (
+    SELECT COUNT(*)::int AS total,
+           (COUNT(*) FILTER (WHERE d.discovered_at > NOW() - INTERVAL '7 days'))::int AS recent
+    FROM discoveries d
+    WHERE d.source = sc.scanner_id
+       OR d.source = sc.scanner_type || ':' || sc.scanner_id
+       OR d.source = sc.config->>'source'
+       OR (sc.built_in AND starts_with(d.source, sc.scanner_id || '_'))
+  ) c ON true
+  ORDER BY sc.scanner_id ASC`;
+
 async function getHealth() {
   const pool = getPool();
   await pool.query('SELECT 1');
@@ -100,15 +134,6 @@ async function runScan(record: ScannerConfigRecord, jobId: string): Promise<void
            discovered_count = $2, stored_count = $3
        WHERE id = $1`,
       [jobId, discoveries.length, storedCount]
-    );
-
-    await pool.query(
-      `INSERT INTO sources (name, category, scan_frequency, last_scan, total_discoveries)
-       VALUES ($1, $2, $3, NOW(), $4)
-       ON CONFLICT (name)
-       DO UPDATE SET last_scan = EXCLUDED.last_scan,
-                     total_discoveries = sources.total_discoveries + EXCLUDED.total_discoveries`,
-      [source, 'public', 'manual', storedCount]
     );
   } catch (error) {
     await pool.query(
@@ -365,15 +390,7 @@ export function createApp(appDeps: AppDeps = {}) {
 
   app.get('/api/v1/sources', async (_req: Request, res: Response) => {
     const pool = getPool();
-    const result = await pool.query(
-      `SELECT s.name, s.category, s.enabled, s.scan_frequency, s.last_scan, s.total_discoveries,
-              COUNT(d.id)::int AS recent_discoveries
-       FROM sources s
-       LEFT JOIN discoveries d ON d.source = s.name
-         AND d.discovered_at > NOW() - INTERVAL '7 days'
-       GROUP BY s.id
-       ORDER BY s.name ASC`
-    );
+    const result = await pool.query(SOURCE_HEALTH_SQL);
     res.json(result.rows);
   });
 
