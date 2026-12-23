@@ -1219,6 +1219,18 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 ---
 
+## DEC-20261223-022
+
+- **RRDA component and decision statement**: Capability gap G-16. README promised "real-time job status" and a horizontally scalable API with durable job state. Manual scans run in the API process (`void runScan`), so a restart left `scan_jobs` rows in `queued` or `running` forever and inflated `activeJobs` in /stats. The Operations view loaded once, and its four trigger buttons (github, hackernews, reddit, arxiv) were hardcoded although scanners became dynamic in UPG-02 to UPG-05. Changes: at API start, before listening, every `queued` or `running` row is marked `failed` with an interruption reason (`server/jobReaper.ts`, never throws); the Operations view polls the job list every 3 seconds while any job is queued or running and stops when none is; the trigger buttons are built from `GET /api/v1/scanners` (enabled and disabled alike, since the backend already accepts a manual scan of any configured scanner); the README horizontal-scale sentence is replaced by a statement that jobs are durable in history but one API instance owns them.
+- **Tier and tolerance basis**: Tier 1, Normal. No API contract change (existing endpoints, no new fields), no schema change. Will ruled G-16 "Open - Needs Code" on 2026-12-23. The README correction removes a claim the code cannot meet and is the one the register recommended alongside the code change, inside the approved gap.
+- **Framework basis**: ITIL 4 change enablement (normal change); DevOps/SRE change management (blast radius limited to rows already orphaned, rollback by revert); PMBOK 7 risk performance domain (a job that can never finish and a stat that never falls is a standing false signal).
+- **Ground truth queried**: `src/server/app.ts` (runScan, POST /admin/scans, /stats activeJobs), `schema.sql` scan_jobs, `dashboard/src/App.tsx` OperationsView, `scanners/api.ts`. Live check on PostgreSQL 16: two orphaned rows (running, queued) became failed with the reason and the completed row was untouched. Backend suite 39 files / 444 tests and dashboard suite 18 files / 128 tests pass, `tsc` clean in both, eslint 0 errors. As of 2026-12-23.
+- **Action**: new `jobReaper.ts` and its call in `server/index.ts`; polling and scanner-driven buttons in the Operations view; README sentence corrected; tests `jobReaper.test.ts` and `OperationsView.test.tsx`.
+- **Reversibility**: Reversible. Revert the PR. Reaped rows stay `failed` (accurate: the work was lost).
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens when the UPG-14 job framework adds leases (which would allow dropping the single-instance rule) or when the API is run with more than one replica.
+
+---
+
 ## DEC-20261223-023
 
 - **RRDA component and decision statement**: Capability gap G-03. README claims the scheduler interval is editable live with no restart. PR 84 (DEC-20261223-007) already made the settings registry database-authoritative and retired the dead keys, but left the Innovation Agent interval hardcoded as `*/20 * * * *`, with `INNOVATION_CYCLE_MINUTES` on the retired list because nothing read it. The scheduler now reads `INNOVATION_CYCLE_MINUTES` through `getSetting`, schedules the innovation cron from it, and re-checks it every config poll interval (the same 30 s poll that hot-reloads scanners), replacing its cron task on change. The key is re-registered as `live`, enum of exact intervals (5, 10, 15, 20, 30, 60, 120, 180, 360, 720, 1440 minutes), default 20, so behaviour is unchanged until someone sets it. An invalid value falls back to 20.
