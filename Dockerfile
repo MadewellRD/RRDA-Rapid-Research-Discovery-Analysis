@@ -32,9 +32,34 @@ USER node
 EXPOSE 4000
 
 # Default command runs the API. The scheduler process shares this same
-# image; run it by overriding the container command, e.g. in
-# docker-compose.yml: command: ["npm", "run", "start:scheduler"].
+# image only for the API: the scheduler and CLI use the `worker` target below.
 CMD ["npm", "run", "start:api"]
+
+# ---- worker ----
+# G-09: the processes that fetch and analyse repositories (the scheduler, and the
+# `cli` compose service for one-off commands) need git and a writable place to
+# clone into. The API image above stays lean: no git, no clones directory, so
+# the container that serves HTTP cannot fetch arbitrary repositories.
+#
+# Nothing in a clone is ever executed: the analyser only reads files and counts
+# lines, and the clone itself is `git clone --depth 1` through execFile with a
+# validated github.com URL (S-1). Hooks are not run by a clone.
+FROM runtime AS worker
+
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app/clones \
+    && chown node:node /app/clones
+
+ENV CLONES_DIRECTORY=/app/clones
+VOLUME ["/app/clones"]
+
+USER node
+
+# Runs the scheduler by default; the `cli` service overrides the command.
+CMD ["node", "dist/scheduler/index.js"]
 
 # ---- migrate ----
 # GL-30: a clean docker-compose up has no way to create the schema --
