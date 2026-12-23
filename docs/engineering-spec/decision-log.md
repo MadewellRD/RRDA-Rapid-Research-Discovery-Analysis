@@ -1130,3 +1130,17 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: Migration `1796310000000_assessment-output.cjs`; `storeDiscovery` writes the fields (text trimmed and capped at 4000 and 1000 characters, a non-boolean flag stored as NULL); `IntelligenceLevel` gains optional `shouldAnalyzeDeep`; `Discovery` gains the matching fields; openapi `DiscoveryDetail` documents them. Rows scored before the migration keep NULL: nothing is backfilled because the model output cannot be recovered. Not changed here: validation of the model output (G-12), so malformed output still fails as before, and the alert and deep-analysis uses of the new fields (G-01, G-02).
 - **Reversibility**: Reversible with cost. Revert the PR and run `npm run db:migrate:down`; the stored explanations are lost on down.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens if UPG-09 redesigns the scoring schema (it must extend, not replace, these columns).
+
+---
+
+---
+
+## DEC-20261223-015
+
+- **RRDA component and decision statement**: README corrections for two capability gaps, approved by Will as corrections on 2026-12-23 (06:07 UTC): G-15 (embeddings do not fall back to OpenAI in `bitnet` mode) and G-22 (`/health` is a configuration check, not a probe of the database, the LLM server or the scheduler).
+- **Tier and tolerance basis**: Tier 1, Normal. Documentation only, no code, contract or behaviour change. Will's standing stance is that README claims absent from the code are gaps to close in code; for these two he ruled "Approved" to correct the text, because the capability is already owned elsewhere (G-15 by UPG-44, G-22 by UPG-37). The capability rows stay open in the register. G-23, G-25 and G-26 were first drafted here and removed: Will asked for explanations before ruling on them.
+- **Framework basis**: ITIL 4 change enablement (standard change, documentation); PMBOK 7 delivery performance domain (a reader-facing claim must match the code until the code changes).
+- **Ground truth queried**: `src/server/app.ts` (health check at :47), `src/agents/InnovationAgent.ts` (:302 to :308), `src/llm/client.ts` on origin/main; Will's ruling cited by the PM coordinator. As of 2026-12-23.
+- **Action**: Two README edits, each checked against the lines above.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens when UPG-44 (embeddings) or UPG-37 (health probes) lands, at which point the matching sentence is rewritten again.
