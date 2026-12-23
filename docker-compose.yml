@@ -39,6 +39,13 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       BITNET_BASE_URL: ${BITNET_BASE_URL:-http://host.docker.internal:8080/v1}
       BITNET_MODEL: ${BITNET_MODEL:-bitnet-b1.58-2B-4T}
+      # Scans driven from the API (scanner test, manual scan, dashboard Run)
+      # build the GitHub scanner in this process, so it needs the same
+      # credentials as the scheduler (DEF-20261222-003).
+      GITHUB_TOKEN_1: ${GITHUB_TOKEN_1:-}
+      GITHUB_TOKEN_2: ${GITHUB_TOKEN_2:-}
+      GITHUB_USERNAME_1: ${GITHUB_USERNAME_1:-}
+      GITHUB_USERNAME_2: ${GITHUB_USERNAME_2:-}
     ports:
       - "4000:4000"
     healthcheck:

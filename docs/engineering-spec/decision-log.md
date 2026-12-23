@@ -955,3 +955,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: Recorded after merge; PR 78 body updated to name both changes. Supersedes nothing; DEC-20261223-001 stays as written.
 - **Reversibility**: Reversible. Revert the PR.
 - **Owner and review trigger**: PM Desk Sprint 2 thread. Reopens if CI timeouts recur above 30 s or jsdom 29 breaks a dashboard test.
+
+---
+
+## DEC-20261223-005
+
+- **RRDA component and decision statement**: DEF-20261222-003. `docker-compose.yml` passes `GITHUB_TOKEN_1`, `GITHUB_TOKEN_2`, `GITHUB_USERNAME_1` and `GITHUB_USERNAME_2` to the `api` service as well as the `scheduler`. Scans driven from the API process (`/api/v1/scanners/:id/test`, `POST /api/v1/admin/scans`, the dashboard Test and Run controls) build the GitHub scanner in the API container and previously always saw no credentials.
+- **Tier and tolerance basis**: Tier 1, Normal. Deployment wiring, reversible, no API contract change. It does expose the GitHub PATs to a second container that already holds the same `.env` values for the scheduler; same trust boundary, same host. Delegating scans to the scheduler instead was the other option in the defect record and is a larger architecture change with a new inter-process contract, not warranted for a four-variable wiring defect.
+- **Framework basis**: ITIL 4 change enablement (normal change); DevOps/SRE change management (smallest blast radius, rollback-first: revert the compose hunk).
+- **Ground truth queried**: DEF-20261222-003 evidence (one-off `api` container `token_len=0`, `scheduler` `token_len=40` from the same `.env`). `docker-compose.yml` on main ce41e8e: the four variables appear under `scheduler` only. As of 2026-12-23.
+- **Action**: Branch `fix/def-003-compose-github-credentials-api`. Four variables added to `api` with the same `${VAR:-}` interpolation. New `src/__tests__/composeCredentials.test.ts` parses the compose file and asserts both services carry identical GitHub credential wiring; it fails on main (api missing `GITHUB_TOKEN_1`) and passes with the change. Live confirmation on the devbox (`docker compose run --rm api` token length, then a dashboard Test on the GitHub scanner) is still required after merge and recreate of the api container.
+- **Reversibility**: Reversible. Revert the PR and recreate the api container.
+- **Owner and review trigger**: Defect sprint thread. Reopens if the API is later changed to delegate scans to the scheduler.
