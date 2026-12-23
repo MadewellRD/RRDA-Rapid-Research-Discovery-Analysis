@@ -1004,3 +1004,14 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Reversibility**: Reversible with cost. Endpoints can be deprecated; tables remain.
 - **Owner and review trigger**: Will. Reopens if Sprint 3 changes the `discoveries` schema in a way that breaks C-02 or C-03, or if UPG-34 changes the read-auth convention.
 
+---
+
+## DEC-20261222-001
+
+- **RRDA component and decision statement**: `src/llm/client.ts` LLM client. Ratify an explicit, environment-configurable request timeout (`LLM_TIMEOUT_SECONDS`, default 1800 s) applied to the OpenAI-compatible client for both the `openai` and `bitnet` providers, so RRDA can run on a local model whose generation speed is hardware-bound.
+- **Tier and tolerance basis**: Tier 1, Normal. Reversible config-level change, no public API contract, scoring interface or schema change. Ratified by the PM coordinator session; the local-model intent is Will's (config saved from the console 2026-12-23 03:31 UTC).
+- **Framework basis**: ITIL 4 change enablement, normal change; DevOps/SRE change management (small, reversible change with a rollback-first bias: unset the variable or revert the PR). The harder path was chosen on purpose: the limit is a variable with a documented default, not a hard-coded constant, because the 2.8 tokens/s measured on this machine is a property of current hardware, not of the system.
+- **Ground truth queried**: `src/llm/client.ts` on main c0bdd82 (no timeout set, so the OpenAI SDK default of 600 s with 2 retries applies); local nemotron-3.5-bolt-e4b server measured at ~2.8 tokens/s, one scoring prompt in 53 s, extrapolated ~200 s per scoring call and ~950 s per deep analysis (coordinator measurement, 2026-12-23); `host.docker.internal` resolves from the API container and reaches the server. Local `vitest` for `client.test.ts`: 11 pass; eslint clean on changed files. As of 2026-12-22 (devbox local date).
+- **Action**: New env var `LLM_TIMEOUT_SECONDS` (unset, empty, non-numeric or non-positive falls back to 1800; never disables the timeout), applied via the SDK `timeout` option on both providers; documented in `.env.example`. SDK `maxRetries` is deliberately unchanged: with a long timeout a retried timeout can hold a call for up to three timeout periods, so retries remain a follow-up decision. Concurrency is not changed here and stays at one by operating convention.
+- **Reversibility**: Reversible. Revert the PR, or set `LLM_TIMEOUT_SECONDS=600` to restore the previous effective behavior. Note the `openai` provider also moves from the SDK default of 600 s to 1800 s unless overridden.
+- **Owner and review trigger**: PM Desk coordinator. Reopens if the local model or hardware changes (re-measure and adjust the variable), or if a scoring call is seen to hang past the limit in production.

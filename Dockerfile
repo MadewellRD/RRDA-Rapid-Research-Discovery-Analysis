@@ -23,6 +23,10 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 
+# The API serves Swagger UI from openapi.yaml (src/server/app.ts resolves it
+# relative to dist/server), so it must exist in the runtime image.
+COPY openapi.yaml ./openapi.yaml
+
 USER node
 
 EXPOSE 4000
