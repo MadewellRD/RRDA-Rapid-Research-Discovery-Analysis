@@ -7,9 +7,11 @@ name: Docker smoke
 # CI for this repository stays on the self-hosted runner (Will's ruling on G-21),
 # and the checks that run on every PR are the two jobs in ci.yml. This one is
 # started by hand (Actions, "Docker smoke", Run workflow) because it builds
-# images and clones from GitHub, which is slow and needs Docker and WSL on the
-# runner. The script is bash, and the Windows runner has no bash on PATH, so the
-# step goes through WSL.
+# images and clones from GitHub, which is slow and needs Docker on the runner.
+# The script is bash and the runner has no usable bash on PATH (WSL there has
+# only the docker-desktop distro), so the step calls Git for Windows' bash by
+# full path. First run: PASS on 2026-12-23 from Git Bash on the Windows Docker
+# Desktop daemon.
 on:
   workflow_dispatch:
 
@@ -23,4 +25,4 @@ jobs:
 
       - name: Build images and run the smoke checks
         shell: pwsh
-        run: wsl bash scripts/docker-smoke.sh
+        run: '& "C:\Program Files\Git\bin\bash.exe" scripts/docker-smoke.sh'
