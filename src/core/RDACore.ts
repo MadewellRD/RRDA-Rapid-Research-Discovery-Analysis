@@ -4,7 +4,8 @@ import { Pool } from 'pg';
 import { GitHubScanner } from '../scanners/GitHubScanner.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 import { getPool } from '../database/pool.js';
-import { createLLMClient, getDefaultModel, isLocalProvider } from '../llm/client.js';
+import { createSlotClient, type SlotClient } from '../llm/client.js';
+import { resolveSlot } from '../llm/slots.js';
 import { AssessmentValidationError, parseAssessment } from './assessmentSchema.js';
 
 // Load env vars
@@ -27,7 +28,7 @@ function clampText(value: unknown, max: number): string | null {
 
 export class RDACore {
   private pool: Pool;
-  private llm: ReturnType<typeof createLLMClient>;
+  private llm: SlotClient;
   private githubScanner: GitHubScanner;
 
   constructor() {
@@ -35,7 +36,7 @@ export class RDACore {
     this.pool = getPool();
 
     // LLM for intelligence analysis (OpenAI or BitNet)
-    this.llm = createLLMClient();
+    this.llm = createSlotClient('scoring');
 
     // GitHub scanner
     this.githubScanner = new GitHubScanner();
@@ -91,7 +92,6 @@ Respond with valid JSON (no markdown):
 }`;
 
     const first = await this.llm.chat.completions.create({
-      model: getDefaultModel(),
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.3,
     });
@@ -107,7 +107,6 @@ Respond with valid JSON (no markdown):
       logger.warn(`   Assessment reply rejected (${err.issues.join('; ')}), asking the model to repair it once`);
 
       const repair = await this.llm.chat.completions.create({
-        model: getDefaultModel(),
         messages: [
           { role: 'user', content: prompt },
           { role: 'assistant', content: firstReply.slice(0, 2000) },
@@ -124,7 +123,7 @@ Respond with valid JSON (no markdown):
   }
 
   private logCost(completion: { usage?: { total_tokens?: number } | null }): void {
-    if (isLocalProvider()) {
+    if (resolveSlot('scoring').local) {
       logger.info(`   💰 Local inference (free)`);
     } else {
       const tokens = completion.usage?.total_tokens || 0;
@@ -189,7 +188,7 @@ Respond with valid JSON (no markdown):
         reasoning,
         recommendedAction,
         shouldAnalyzeDeep,
-        getDefaultModel(),
+        resolveSlot('scoring').model,
         toCount(discovery.upvotes),
         toCount(discovery.comments),
         'analyzed',

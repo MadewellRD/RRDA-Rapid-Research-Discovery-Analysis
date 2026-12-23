@@ -1,6 +1,5 @@
 import { getSetting } from '../config/settings.js';
-import { getLLMTimeoutMs } from './client.js';
-import { SLOT_KEYS, type SlotName } from './slotKeys.js';
+import { SLOT_KEYS, SLOT_NAMES, type SlotName } from './slotKeys.js';
 
 export { SLOT_KEYS, SLOT_NAMES, SLOT_FIELDS, SLOT_LABELS, type SlotName, type SlotField } from './slotKeys.js';
 
@@ -26,13 +25,35 @@ export interface ResolvedSlot {
   sources: Record<'baseURL' | 'apiKey' | 'model' | 'timeout' | 'concurrency', 'slot' | 'scoring' | 'legacy' | 'default'>;
 }
 
+/**
+ * Per-request client timeout. Local models on modest hardware are slow (a
+ * measured ~2.8 tokens/s puts a deep analysis near 950 s), and the OpenAI SDK
+ * default is 600 s, so the limit is explicit and overridable per deployment.
+ */
+export const DEFAULT_LLM_TIMEOUT_SECONDS = 1800;
+
+/** setTimeout fires immediately above 2^31-1 ms (~24.8 days); clamp so a huge value cannot do that. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * Request timeout in milliseconds, from LLM_TIMEOUT_SECONDS. Unset, empty,
+ * non-numeric or non-positive values fall back to the default rather than
+ * disabling the timeout. This is the fallback for a slot with no timeout of
+ * its own.
+ */
+export function getLLMTimeoutMs(): number {
+  const raw = process.env.LLM_TIMEOUT_SECONDS?.trim();
+  const seconds = raw ? Number(raw) : NaN;
+  const effective = Number.isFinite(seconds) && seconds > 0 ? seconds : DEFAULT_LLM_TIMEOUT_SECONDS;
+  return Math.min(Math.round(effective * 1000), MAX_TIMEOUT_MS);
+}
+
 const LOCAL_PLACEHOLDER_KEY = 'not-needed';
 const DEFAULT_LOCAL_BASE_URL = 'http://localhost:8080/v1';
 const DEFAULT_LOCAL_MODEL = 'bitnet-b1.58-2B-4T';
 const DEFAULT_HOSTED_SCORING_MODEL = 'gpt-4o-mini';
 const DEFAULT_HOSTED_CREATIVE_MODEL = 'gpt-4o';
 const DEFAULT_EMBEDDING_MODEL = 'text-embedding-3-small';
-const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /** Default concurrency: one call at a time to a private or loopback server, four otherwise. */
 export const DEFAULT_LOCAL_CONCURRENCY = 1;
@@ -75,7 +96,7 @@ interface Endpoint {
   baseURL: string | undefined;
   apiKey: string;
   baseSource: 'slot' | 'legacy';
-  keySource: 'slot' | 'legacy';
+  keySource: 'slot' | 'legacy' | 'default';
 }
 
 /** The scoring slot's endpoint: its own settings, else the legacy provider switch. */
@@ -92,9 +113,12 @@ function scoringEndpoint(): Endpoint {
   }
   return {
     baseURL,
-    apiKey: apiKey ?? getSetting('OPENAI_API_KEY') ?? '',
+    // The hosted OPENAI_API_KEY belongs to OpenAI. Once scoring is pointed at a
+    // base URL of its own, that key is not sent there; the endpoint gets its own
+    // key or the no-key placeholder.
+    apiKey: apiKey ?? (baseURL ? LOCAL_PLACEHOLDER_KEY : getSetting('OPENAI_API_KEY') ?? ''),
     baseSource: baseURL ? 'slot' : 'legacy',
-    keySource: apiKey ? 'slot' : 'legacy',
+    keySource: apiKey ? 'slot' : baseURL ? 'default' : 'legacy',
   };
 }
 
@@ -155,7 +179,7 @@ export function resolveSlot(slot: SlotName): ResolvedSlot {
     baseURL = ownBase ?? scoring.baseURL;
     apiKey = ownKey ?? scoring.apiKey;
     baseSource = ownBase ? 'slot' : scoring.baseSource === 'slot' ? 'scoring' : 'legacy';
-    keySource = ownKey ? 'slot' : scoring.keySource === 'slot' ? 'scoring' : 'legacy';
+    keySource = ownKey ? 'slot' : scoring.keySource === 'slot' ? 'scoring' : scoring.keySource;
   }
 
   let model: string;
@@ -222,4 +246,23 @@ export function resolveSlot(slot: SlotName): ResolvedSlot {
     local,
     sources: { baseURL: baseSource, apiKey: keySource, model: modelSource, timeout: timeoutSource, concurrency: concurrencySource },
   };
+}
+
+/**
+ * One line per slot for the startup log: slot, host, model, concurrency,
+ * timeout. Host only (no path, credentials or query) and never the key.
+ */
+export function describeSlots(): string[] {
+  return SLOT_NAMES.map((name) => {
+    const r = resolveSlot(name);
+    let host = 'api.openai.com';
+    if (r.baseURL) {
+      try {
+        host = new URL(r.baseURL).host;
+      } catch {
+        host = 'invalid base URL';
+      }
+    }
+    return `   [${name}] ${host}, model ${r.model}, concurrency ${r.concurrency}, timeout ${Math.round(r.timeoutMs / 1000)}s`;
+  });
 }
