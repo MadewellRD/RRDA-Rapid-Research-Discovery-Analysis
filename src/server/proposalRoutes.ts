@@ -30,6 +30,20 @@ export const PROPOSAL_LIST_MAX_LIMIT = 100;
 const COLUMNS = `id, name, concept, problem_statement, inspiration_sources, target_users,
                  capabilities, novelty_score, reasoning, status, created_at`;
 
+/** Discoveries the agent was shown when it wrote a proposal (G-04). Empty for proposals that predate the link. */
+const EVIDENCE_LIST_MAX = 10;
+const evidenceSql = (limit: number | null) => `(
+  SELECT COALESCE(json_agg(e ORDER BY e.threat DESC NULLS LAST, e.id), '[]'::json) FROM (
+    SELECT d.id, d.title, d.url, d.source, d.intelligence_level AS level,
+           d.threat_score AS threat, d.opportunity_score AS opportunity, pd.cluster_theme AS theme
+    FROM proposal_discoveries pd JOIN discoveries d ON d.id = pd.discovery_id
+    WHERE pd.proposal_id = innovation_proposals.id
+    ORDER BY d.threat_score DESC NULLS LAST, d.id
+    ${limit === null ? '' : `LIMIT ${limit}`}
+  ) e
+) AS evidence`;
+const EVIDENCE_COUNT = `(SELECT COUNT(*)::int FROM proposal_discoveries pd WHERE pd.proposal_id = innovation_proposals.id) AS evidence_count`;
+
 const listQuery = z.object({
   status: z.enum(PROPOSAL_STATUSES).optional(),
   order: z.enum(['asc', 'desc']).default('desc'),
@@ -69,7 +83,7 @@ export function createProposalReadRouter(): Router {
     params.push(q.data.limit);
     const dir = q.data.order === 'asc' ? 'ASC' : 'DESC';
     const result = await getPool().query(
-      `SELECT ${COLUMNS} FROM innovation_proposals ${where}
+      `SELECT ${COLUMNS}, ${evidenceSql(EVIDENCE_LIST_MAX)}, ${EVIDENCE_COUNT} FROM innovation_proposals ${where}
        ORDER BY created_at ${dir}, id ${dir}
        LIMIT $${params.length}`,
       params
@@ -81,7 +95,10 @@ export function createProposalReadRouter(): Router {
     const p = idParam.safeParse(req.params);
     if (!p.success) return invalid(res, p.error);
     const pool = getPool();
-    const found = await pool.query(`SELECT ${COLUMNS} FROM innovation_proposals WHERE id = $1`, [p.data.id]);
+    const found = await pool.query(
+      `SELECT ${COLUMNS}, ${evidenceSql(null)}, ${EVIDENCE_COUNT} FROM innovation_proposals WHERE id = $1`,
+      [p.data.id]
+    );
     if (found.rows.length === 0) {
       res.status(404).json({ error: 'Proposal not found' });
       return;

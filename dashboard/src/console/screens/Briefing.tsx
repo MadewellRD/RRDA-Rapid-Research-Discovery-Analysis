@@ -164,7 +164,6 @@ export function Briefing({ apiKey, onCaption }: BriefingProps) {
             Critical and high only.
             {rememberFailed ? ' This browser would not store the time, so it will forget it on reload.' : ''}
           </p>
-          <p className="quiet">The model gave a reason and a recommended action for each score, but the system does not keep them yet. Only the scores show.</p>
           {(critical.error && !critical.data) || (high.error && !high.data) ? (
             <p className="quiet" role="alert">Could not load discoveries. {errorText((critical.error ?? high.error)!)}</p>
           ) : !fresh ? (
@@ -185,6 +184,14 @@ export function Briefing({ apiKey, onCaption }: BriefingProps) {
                     <div><b>{score(d.threat_score)}</b><span>threat</span></div>
                     <div><b>{score(d.opportunity_score)}</b><span>opportunity</span></div>
                   </div>
+                  {d.reasoning ? (
+                    <p className="signal-reason"><span className="quiet">Why it scored this</span> {d.reasoning}</p>
+                  ) : (
+                    <p className="quiet">The model's reason was not kept for this one. It was scored before reasons were stored.</p>
+                  )}
+                  {d.recommended_action ? (
+                    <p className="signal-reason"><span className="quiet">What the model suggests</span> {d.recommended_action}</p>
+                  ) : null}
                   {d.description ? <p className="blurb">{d.description}</p> : null}
                   {apiKey === '' ? (
                     <p className="quiet">Marking and archiving need the admin key. Set it at the top right.</p>

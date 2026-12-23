@@ -1161,29 +1161,29 @@ components:
         threat_score: { type: number, nullable: true }
         opportunity_score: { type: number, nullable: true }
         status: { type: string }
+        reasoning:
+          type: string
+          nullable: true
+          description: The model's stated reason for the score. Null for rows scored before this field was stored.
+        recommended_action:
+          type: string
+          nullable: true
+        should_analyze_deep:
+          type: boolean
+          nullable: true
+          description: The model's recommendation that this discovery gets a deep analysis.
+        assessed_model:
+          type: string
+          nullable: true
+        assessed_at:
+          type: string
+          format: date-time
+          nullable: true
     DiscoveryDetail:
       allOf:
         - $ref: "#/components/schemas/DiscoverySummary"
         - type: object
           properties:
-            reasoning:
-              type: string
-              nullable: true
-              description: The model's stated reason for the score. Null for rows scored before this field was stored.
-            recommended_action:
-              type: string
-              nullable: true
-            should_analyze_deep:
-              type: boolean
-              nullable: true
-              description: The model's recommendation that this discovery gets a deep analysis.
-            assessed_model:
-              type: string
-              nullable: true
-            assessed_at:
-              type: string
-              format: date-time
-              nullable: true
             deepAnalysis:
               nullable: true
               $ref: "#/components/schemas/DeepAnalysisSummary"
@@ -1215,6 +1215,23 @@ components:
         reasoning: { type: string }
         status: { type: string }
         created_at: { type: string, format: date-time }
+        evidence_count:
+          type: integer
+          description: Discoveries the agent was shown when it wrote the proposal (G-04). 0 for proposals written before the link was recorded; their inspiration_sources text is all there is.
+        evidence:
+          type: array
+          description: Those discoveries, highest threat first. The list endpoint returns at most 10; the single-proposal endpoint returns all.
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              url: { type: string }
+              source: { type: string }
+              level: { type: string, nullable: true }
+              threat: { type: number, nullable: true }
+              opportunity: { type: number, nullable: true }
+              theme: { type: string, nullable: true, description: The cluster the agent placed it in. }
     Source:
       type: object
       properties:

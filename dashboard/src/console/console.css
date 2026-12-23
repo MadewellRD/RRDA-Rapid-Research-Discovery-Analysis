@@ -138,6 +138,9 @@
 .signals > li { border-top: 1px solid var(--c-line); padding: 20px 0 24px; display: grid; gap: 10px; justify-items: start; }
 .signal-title { font: 600 22px/1.15 var(--f-display); margin: 0; overflow-wrap: anywhere; }
 .signal-title a:hover { text-decoration: underline; text-decoration-color: var(--c-amber); }
+.signal-reason { max-width: 66ch; }
+.signal-reason > .quiet { display: block; margin-bottom: 2px; }
+.evidence a { text-decoration: underline; text-decoration-color: var(--c-amber); text-underline-offset: 3px; }
 .signal-actions { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: start; }
 .b-rail { padding-top: 6px; min-width: 0; }
 .b-rail .rail-title:first-child { margin-top: 0; }
