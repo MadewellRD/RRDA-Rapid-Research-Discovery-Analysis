@@ -37,6 +37,64 @@ describe('RDACore (src/core/RDACore.ts)', () => {
     expect(() => new RDACore()).not.toThrow();
   });
 
+  describe('assessIntelligence validation and repair (G-12)', () => {
+    const discovery = { source: 'github_trending', url: 'https://github.com/o/r', title: 'AI agent' };
+    const good = JSON.stringify({ level: 'HIGH', threatScore: 7, opportunityScore: 6, reasoning: 'r', recommendedAction: 'a' });
+    const reply = (content: string) => ({ choices: [{ message: { content } }], usage: { total_tokens: 10 } });
+
+    async function coreWith(create: ReturnType<typeof vi.fn>) {
+      const { RDACore } = await import('../core/RDACore.js');
+      const core = new RDACore() as any;
+      core.llm = { chat: { completions: { create } } };
+      return core as InstanceType<typeof RDACore>;
+    }
+
+    it('makes one call when the first reply is valid', async () => {
+      const create = vi.fn().mockResolvedValueOnce(reply(good));
+      const core = await coreWith(create);
+      const result = await core.assessIntelligence({ ...discovery });
+      expect(result.level).toBe('HIGH');
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends an invalid reply back once with the problems listed, then accepts the repair', async () => {
+      const bad = JSON.stringify({ level: 'Urgent', threatScore: 85, opportunityScore: 6 });
+      const create = vi.fn().mockResolvedValueOnce(reply(bad)).mockResolvedValueOnce(reply(good));
+      const core = await coreWith(create);
+      const result = await core.assessIntelligence({ ...discovery });
+      expect(result.threatScore).toBe(7);
+      expect(create).toHaveBeenCalledTimes(2);
+      const second = create.mock.calls[1][0];
+      expect(second.temperature).toBe(0);
+      expect(second.messages).toHaveLength(3);
+      expect(second.messages[1]).toEqual({ role: 'assistant', content: bad });
+      expect(second.messages[2].content).toContain('level must be exactly one of');
+      expect(second.messages[2].content).toContain('threatScore must be from 0 to 10, got 85');
+    });
+
+    it('throws AssessmentValidationError after one failed repair and never makes a third call', async () => {
+      const { AssessmentValidationError } = await import('../core/assessmentSchema.js');
+      const create = vi.fn().mockResolvedValue(reply('not json at all'));
+      const core = await coreWith(create);
+      await expect(core.assessIntelligence({ ...discovery })).rejects.toBeInstanceOf(AssessmentValidationError);
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not retry when the LLM call itself fails', async () => {
+      const create = vi.fn().mockRejectedValue(new Error('timeout'));
+      const core = await coreWith(create);
+      await expect(core.assessIntelligence({ ...discovery })).rejects.toThrow('timeout');
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats an empty completion as an invalid reply', async () => {
+      const create = vi.fn().mockResolvedValueOnce({ choices: [{ message: { content: null } }] }).mockResolvedValueOnce(reply(good));
+      const core = await coreWith(create);
+      expect((await core.assessIntelligence({ ...discovery })).level).toBe('HIGH');
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('cleanJsonResponse strips a ```json fenced block down to raw JSON', async () => {
     const { RDACore } = await import('../core/RDACore.js');
     const core = new RDACore() as any;
