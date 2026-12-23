@@ -5,9 +5,25 @@ import { GitHubScanner } from '../scanners/GitHubScanner.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 import { getPool } from '../database/pool.js';
 import { createLLMClient, getDefaultModel, isLocalProvider } from '../llm/client.js';
+import { AssessmentValidationError, parseAssessment } from './assessmentSchema.js';
 
 // Load env vars
 dotenv.config();
+
+const MAX_REASONING_CHARS = 4000;
+const MAX_ACTION_CHARS = 1000;
+
+/** Engagement counters are stored as whole numbers; a missing or non-finite value is 0. */
+function toCount(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0;
+}
+
+/** Returns a trimmed string capped at `max` characters, or null when there is no text. */
+function clampText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed.slice(0, max);
+}
 
 export class RDACore {
   private pool: Pool;
@@ -74,15 +90,40 @@ Respond with valid JSON (no markdown):
   "shouldAnalyzeDeep": true
 }`;
 
-    const completion = await this.llm.chat.completions.create({
+    const first = await this.llm.chat.completions.create({
       model: getDefaultModel(),
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.3,
     });
+    this.logCost(first);
+    const firstReply = first.choices[0]?.message?.content ?? '';
 
-    let content = completion.choices[0].message.content!;
-    content = this.cleanJsonResponse(content);
+    // G-12: the reply is validated, never trusted. An invalid reply is sent back
+    // once with the exact problems listed (one extra call at most), then rejected.
+    try {
+      return parseAssessment(firstReply);
+    } catch (err) {
+      if (!(err instanceof AssessmentValidationError)) throw err;
+      logger.warn(`   Assessment reply rejected (${err.issues.join('; ')}), asking the model to repair it once`);
 
+      const repair = await this.llm.chat.completions.create({
+        model: getDefaultModel(),
+        messages: [
+          { role: 'user', content: prompt },
+          { role: 'assistant', content: firstReply.slice(0, 2000) },
+          {
+            role: 'user',
+            content: `Your previous reply could not be used: ${err.issues.join('; ')}. Reply again with ONLY the JSON object described above, with level exactly one of CRITICAL, HIGH, MEDIUM, LOW, NOISE and both scores numbers from 0 to 10.`,
+          },
+        ],
+        temperature: 0,
+      });
+      this.logCost(repair);
+      return parseAssessment(repair.choices[0]?.message?.content ?? '');
+    }
+  }
+
+  private logCost(completion: { usage?: { total_tokens?: number } | null }): void {
     if (isLocalProvider()) {
       logger.info(`   💰 Local inference (free)`);
     } else {
@@ -90,11 +131,19 @@ Respond with valid JSON (no markdown):
       const cost = (tokens * 0.00000015).toFixed(6);
       logger.info(`   💰 Assessment cost: $${cost}`);
     }
-
-    return JSON.parse(content);
   }
 
   async storeDiscovery(discovery: Discovery, assessment: IntelligenceLevel): Promise<number> {
+    // G-05: the model's reasoning, recommended action and deep-analysis flag are
+    // stored with the scores (they were previously discarded). Text is capped so
+    // a runaway completion cannot bloat the row.
+    const reasoning = clampText(assessment.reasoning, MAX_REASONING_CHARS);
+    const recommendedAction = clampText(assessment.recommendedAction, MAX_ACTION_CHARS);
+    // G-13: Hacker News and Reddit scanners report points and comment counts;
+    // they were collected and then dropped by this INSERT, so every stored
+    // upvote and comment count read 0.
+    const shouldAnalyzeDeep = typeof assessment.shouldAnalyzeDeep === 'boolean' ? assessment.shouldAnalyzeDeep : null;
+
     const result = await this.pool.query(
       // GL-33: status is written explicitly as 'analyzed' -- this insert
       // always runs after assessIntelligence() has already produced
@@ -103,14 +152,23 @@ Respond with valid JSON (no markdown):
       // archived rather than being silently revived to 'analyzed'.
       `INSERT INTO discoveries
        (source, source_id, url, title, description, stars, forks,
-        intelligence_level, threat_score, opportunity_score, metadata, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        intelligence_level, threat_score, opportunity_score, metadata,
+        reasoning, recommended_action, should_analyze_deep, assessed_model, assessed_at,
+        upvotes, comments, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), $16, $17, $18)
        ON CONFLICT (source, url)
        DO UPDATE SET
          stars = EXCLUDED.stars,
+         upvotes = EXCLUDED.upvotes,
+         comments = EXCLUDED.comments,
          intelligence_level = EXCLUDED.intelligence_level,
          threat_score = EXCLUDED.threat_score,
          opportunity_score = EXCLUDED.opportunity_score,
+         reasoning = EXCLUDED.reasoning,
+         recommended_action = EXCLUDED.recommended_action,
+         should_analyze_deep = EXCLUDED.should_analyze_deep,
+         assessed_model = EXCLUDED.assessed_model,
+         assessed_at = EXCLUDED.assessed_at,
          status = CASE WHEN discoveries.status = 'archived'
                         THEN discoveries.status
                         ELSE EXCLUDED.status END,
@@ -128,6 +186,12 @@ Respond with valid JSON (no markdown):
         assessment.threatScore,
         assessment.opportunityScore,
         JSON.stringify(discovery.metadata || {}),
+        reasoning,
+        recommendedAction,
+        shouldAnalyzeDeep,
+        getDefaultModel(),
+        toCount(discovery.upvotes),
+        toCount(discovery.comments),
         'analyzed',
       ]
     );

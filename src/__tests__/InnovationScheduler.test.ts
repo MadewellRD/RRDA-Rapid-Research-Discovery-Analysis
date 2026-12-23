@@ -122,6 +122,51 @@ describe('InnovationScheduler config sourced from the database (UPG-02)', () => 
     expect(core.storeDiscovery.mock.calls[0][0]).toMatchObject({ url: 'https://x/new-ai' });
   });
 
+  it('backs off an item whose assessment failed (G-12): skipped until the retry time, doubled on repeat, cleared on success', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-23T00:00:00Z'));
+    const { scheduler, registry, core } = harness([hackerNewsDefaultRecord]);
+    await registry.sync();
+    const item: Discovery = { source: 'hackernews', url: 'https://x/ai-bad', title: 'An AI agent that breaks the model' };
+    vi.spyOn(registry.get('hackernews')!, 'scan').mockResolvedValue([item]);
+    core.assessIntelligence.mockRejectedValueOnce(new Error('bad reply 1')).mockRejectedValueOnce(new Error('bad reply 2'));
+
+    await scheduler.runScanner('hackernews');
+    expect(core.assessIntelligence).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(new Date('2026-12-23T00:10:00Z'));
+    await scheduler.runScanner('hackernews');
+    expect(core.assessIntelligence).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(new Date('2026-12-23T00:16:00Z'));
+    await scheduler.runScanner('hackernews');
+    expect(core.assessIntelligence).toHaveBeenCalledTimes(2);
+
+    // second failure doubles the wait to 30 minutes
+    vi.setSystemTime(new Date('2026-12-23T00:40:00Z'));
+    await scheduler.runScanner('hackernews');
+    expect(core.assessIntelligence).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(new Date('2026-12-23T00:50:00Z'));
+    await scheduler.runScanner('hackernews');
+    expect(core.assessIntelligence).toHaveBeenCalledTimes(3);
+    expect(core.storeDiscovery).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed assessment does not stop the rest of the batch (G-12)', async () => {
+    const { scheduler, registry, core } = harness([hackerNewsDefaultRecord]);
+    await registry.sync();
+    vi.spyOn(registry.get('hackernews')!, 'scan').mockResolvedValue([
+      { source: 'hackernews', url: 'https://x/ai-1', title: 'AI agent one' },
+      { source: 'hackernews', url: 'https://x/ai-2', title: 'AI agent two' },
+    ]);
+    core.assessIntelligence.mockRejectedValueOnce(new Error('bad reply'));
+    await scheduler.runScanner('hackernews');
+    expect(core.assessIntelligence).toHaveBeenCalledTimes(2);
+    expect(core.storeDiscovery).toHaveBeenCalledTimes(1);
+    expect(core.storeDiscovery.mock.calls[0][0]).toMatchObject({ url: 'https://x/ai-2' });
+  });
+
   it('filters off-topic discoveries before assessment', async () => {
     const { scheduler, registry, core } = harness([hackerNewsDefaultRecord]);
     await registry.sync();

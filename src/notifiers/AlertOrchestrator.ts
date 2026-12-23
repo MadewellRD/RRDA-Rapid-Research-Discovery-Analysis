@@ -1,4 +1,5 @@
 import logger from '../logger.js';
+import { getSetting } from '../config/settings.js';
 import { SlackNotifier } from './SlackNotifier.js';
 import { EmailNotifier } from './EmailNotifier.js';
 import { ReportGenerator } from './ReportGenerator.js';
@@ -145,7 +146,7 @@ export class AlertOrchestrator {
           type,
           discoveryId,
           'slack+email',
-          process.env.ALERT_EMAIL || 'alerts@example.com',
+          getSetting('ALERT_EMAIL') || 'alerts@example.com',
           JSON.stringify(data).substring(0, 500),
           true,
           JSON.stringify(data),

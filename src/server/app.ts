@@ -16,7 +16,12 @@ import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
 import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { Discovery } from '../types/index.js';
 import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
+import { createSettingsRouter } from './settingsRoutes.js';
+import { SettingsRejectedError, SettingsService } from '../config/SettingsService.js';
+import { getSetting, SECRET_MASK } from '../config/settings.js';
 import { createConsoleReadRouter, JOB_COLUMNS } from './consoleRoutes.js';
+import { createConsoleAdminRouter } from './consoleAdminRoutes.js';
+import { createProposalAdminRouter, createProposalReadRouter } from './proposalRoutes.js';
 import { DISCOVERY_STATUSES } from '../types/index.js';
 
 dotenv.config();
@@ -45,8 +50,8 @@ async function getHealth() {
   const pool = getPool();
   await pool.query('SELECT 1');
 
-  const provider = process.env.LLM_PROVIDER || 'openai';
-  const llmConfigured = provider === 'bitnet' || Boolean(process.env.OPENAI_API_KEY);
+  const provider = getSetting('LLM_PROVIDER') || 'openai';
+  const llmConfigured = provider === 'bitnet' || Boolean(getSetting('OPENAI_API_KEY'));
 
   return {
     status: llmConfigured ? 'ready' : 'degraded',
@@ -116,6 +121,8 @@ async function runScan(record: ScannerConfigRecord, jobId: string): Promise<void
 export interface AppDeps {
   /** Overrides for the /api/v1/scanners router (tests inject a fake store). */
   scanners?: ScannerRouterDeps;
+  /** Overrides for the /api/v1/admin/settings router (tests inject a fake service). */
+  settings?: SettingsService;
 }
 
 // Admin-protected path prefixes: share the admin rate limiter and API key gate.
@@ -277,14 +284,28 @@ export function createApp(appDeps: AppDeps = {}) {
     }
     const orderBy = `${sortColumns[sortKey]} ${dirKey.toUpperCase()}, id DESC`;
 
+    if (req.query.mark !== undefined) {
+      if (String(req.query.mark) !== 'review') {
+        res.status(400).json({ error: 'mark must be review' });
+        return;
+      }
+      where.push(`m.state = 'review'`);
+    }
+
     const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const countResult = await pool.query(`SELECT COUNT(*)::int AS count FROM discoveries ${whereClause}`, params);
+    const markJoin = `LEFT JOIN discovery_marks m ON m.discovery_id = discoveries.id AND m.state = 'review'`;
+    const countResult = await pool.query(
+      `SELECT COUNT(*)::int AS count FROM discoveries ${markJoin} ${whereClause}`,
+      params
+    );
 
     params.push(limit, offset);
     const result = await pool.query(
       `SELECT id, source, url, title, description, stars, forks, upvotes, comments,
-              discovered_at, intelligence_level, threat_score, opportunity_score, status
+              discovered_at, intelligence_level, threat_score, opportunity_score, status,
+              m.state AS mark
        FROM discoveries
+       ${markJoin}
        ${whereClause}
        ORDER BY ${orderBy}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -302,7 +323,13 @@ export function createApp(appDeps: AppDeps = {}) {
   app.get('/api/v1/discoveries/:id', async (req: Request, res: Response) => {
     const pool = getPool();
     const discoveryId = Number.parseInt(String(req.params.id), 10);
-    const discovery = await pool.query('SELECT * FROM discoveries WHERE id = $1', [discoveryId]);
+    const discovery = await pool.query(
+      `SELECT d.*, m.state AS mark, m.note AS mark_note
+       FROM discoveries d
+       LEFT JOIN discovery_marks m ON m.discovery_id = d.id AND m.state = 'review'
+       WHERE d.id = $1`,
+      [discoveryId]
+    );
 
     if (discovery.rows.length === 0) {
       res.status(404).json({ error: 'Discovery not found' });
@@ -334,17 +361,7 @@ export function createApp(appDeps: AppDeps = {}) {
     res.json(result.rows);
   });
 
-  app.get('/api/v1/proposals', async (_req: Request, res: Response) => {
-    const pool = getPool();
-    const result = await pool.query(
-      `SELECT id, name, concept, problem_statement, inspiration_sources, target_users,
-              capabilities, novelty_score, reasoning, status, created_at
-       FROM innovation_proposals
-       ORDER BY created_at DESC
-       LIMIT 20`
-    );
-    res.json(result.rows);
-  });
+  app.use('/api/v1/proposals', createProposalReadRouter());
 
   app.get('/api/v1/sources', async (_req: Request, res: Response) => {
     const pool = getPool();
@@ -463,8 +480,17 @@ export function createApp(appDeps: AppDeps = {}) {
       return;
     }
 
+    // The event row and the status change are one statement, so they cannot
+    // disagree. An already-archived row writes no event and stays idempotent.
     const result = await pool.query(
-      `UPDATE discoveries SET status = 'archived' WHERE id = $1 RETURNING id, status`,
+      `WITH prev AS (SELECT id, status FROM discoveries WHERE id = $1 FOR UPDATE),
+            ev AS (
+              INSERT INTO discovery_events (discovery_id, event_type, previous_state, new_state)
+              SELECT id, 'archive', status, 'archived' FROM prev WHERE status <> 'archived'
+              RETURNING 1
+            ),
+            upd AS (UPDATE discoveries SET status = 'archived' WHERE id IN (SELECT id FROM prev) RETURNING id, status)
+       SELECT id, status FROM upd`,
       [discoveryId]
     );
 
@@ -476,60 +502,78 @@ export function createApp(appDeps: AppDeps = {}) {
     res.json(result.rows[0]);
   });
 
-  // ─── Config endpoints ─────────────────────────────────────────────
+  // Console writes (C-10, C-11): behind the admin key and limiter above.
+  app.use('/api/v1/admin', createConsoleAdminRouter());
+
+  // Proposal lifecycle (C-12): behind the admin key and limiter.
+  app.use('/api/v1/admin/proposals', createProposalAdminRouter());
+
+  // ─── Settings endpoints (DEC-20261223-007) ────────────────────────
+  // The registry (src/config/registry.ts) is the contract: a key is listed and
+  // writable only if running code reads it. See docs/engineering-spec/settings-contract.md.
+  const settings =
+    appDeps.settings ??
+    new SettingsService({ query: (sql, params) => getPool().query(sql, params), connect: () => getPool().connect() });
+  app.use('/api/v1/admin/settings', createSettingsRouter(settings));
 
   /**
-   * GET /api/v1/admin/config
-   * Returns all config rows. Secret values are masked unless ?reveal=1 is passed
-   * (useful for copying to a new environment — still requires auth).
+   * GET /api/v1/admin/config (deprecated, use /api/v1/admin/settings)
+   * Compatibility projection for the pre-registry dashboard: registry keys only,
+   * value = what the API process is running, secrets masked.
    */
-  app.get('/api/v1/admin/config', async (req: Request, res: Response) => {
-    const pool = getPool();
-    const reveal = req.query.reveal === '1';
-    const result = await pool.query(
-      `SELECT key, value, secret, description, updated_at FROM config ORDER BY key`
+  app.get('/api/v1/admin/config', async (_req: Request, res: Response) => {
+    res.set('Deprecation', 'true');
+    const view = await settings.view();
+    res.json(
+      view.settings.map((s) => {
+        const running = s.runtime.api;
+        const shown = s.secret ? (running?.set ? SECRET_MASK : '') : running?.value ?? s.stored?.value ?? s.default ?? '';
+        return {
+          key: s.key,
+          value: shown,
+          secret: s.secret,
+          description: s.description,
+          updatedAt: s.stored?.updatedAt ?? view.generatedAt,
+        };
+      }),
     );
-    const rows = result.rows.map((r) => ({
-      key: r.key,
-      value: r.secret && !reveal ? (r.value ? '••••••••' : '') : r.value,
-      secret: r.secret,
-      description: r.description,
-      updatedAt: r.updated_at,
-    }));
-    res.json(rows);
   });
 
   /**
-   * PATCH /api/v1/admin/config
-   * Body: { "KEY": "value", ... }
-   * Values equal to '••••••••' are skipped (unchanged masked secret).
+   * PATCH /api/v1/admin/config (deprecated, use PATCH /api/v1/admin/settings)
+   * Body { "KEY": "value" }. Keys whose value matches what is already shown, and
+   * masked secrets, are skipped. Anything else must be a writable registry key
+   * with a valid value or the whole request is rejected with 422 and nothing is
+   * written: unlike before, a save either takes effect or says why not.
    */
   app.patch('/api/v1/admin/config', async (req: Request, res: Response) => {
-    const pool = getPool();
-    const updates = req.body as Record<string, string>;
-    if (!updates || typeof updates !== 'object') {
+    res.set('Deprecation', 'true');
+    const updates = req.body as Record<string, unknown>;
+    if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
       res.status(400).json({ error: 'Body must be a flat key/value object' });
       return;
     }
-
+    const view = await settings.view();
+    const shown = new Map(view.settings.map((s) => [s.key, s.runtime.api?.value ?? s.stored?.value ?? s.default ?? '']));
     const skipped: string[] = [];
-    const updated: string[] = [];
-
+    const changes: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(updates)) {
-      if (value === '••••••••') {
+      if (value === SECRET_MASK || (shown.has(key) && shown.get(key) === value)) {
         skipped.push(key);
         continue;
       }
-      const result = await pool.query(
-        `UPDATE config SET value = $2, updated_at = NOW() WHERE key = $1 RETURNING key`,
-        [key, value]
-      );
-      if (result.rowCount && result.rowCount > 0) {
-        updated.push(key);
-      }
+      changes[key] = value;
     }
-
-    res.json({ ok: true, updated, skipped });
+    try {
+      const result = await settings.update(changes);
+      res.json({ ok: true, updated: result.changed.map((c) => c.key), skipped: [...skipped, ...result.unchanged] });
+    } catch (error) {
+      if (error instanceof SettingsRejectedError) {
+        res.status(422).json({ error: error.message, errors: error.errors });
+        return;
+      }
+      throw error;
+    }
   });
 
   return app;
