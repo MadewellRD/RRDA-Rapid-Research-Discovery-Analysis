@@ -1004,3 +1004,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Reversibility**: Reversible with cost. Endpoints can be deprecated; tables remain.
 - **Owner and review trigger**: Will. Reopens if Sprint 3 changes the `discoveries` schema in a way that breaks C-02 or C-03, or if UPG-34 changes the read-auth convention.
 
+---
+
+## DEC-20261223-009
+
+- **RRDA component and decision statement**: Console Home map. (1) Build two behaviours on data and endpoints that already exist: "what changed" heat (density of the last 24 hours against the previous week, computed in the browser from two reads of `/api/v1/discoveries/plate` with different `since`) and brush to act (box select on the map, then bulk archive and marks through C-11 and C-10 as ratified in DEC-20261223-008). (2) Record the topic map as roadmap item UPG-61 in the backlog, so the idea lives where the roadmap lives. Engagement as mark size is not built: it adds a column to the C-02 payload, which is a contract change and goes to Will first.
+- **Tier and tolerance basis**: Tier 1, Normal. Both behaviours use existing data and endpoints already ratified in DEC-20261223-008, change no API contract, and are reversible by reverting the PR. Adding a backlog item is a re-prioritisation inside the declared roadmap. Ratified by the coordinator session (PM Desk) on 2026-12-23, notified in the same output. The topic map itself needs a schema change and a new public read, which is Tier 2 and is not decided here.
+- **Framework basis**: Scrum Guide (backlog refinement: the idea becomes an ordered, dependency-named item); ITIL 4 change enablement (standard change inside an approved contract); PRINCE2 manage by exception (the Tier 2 part is held for a decision package).
+- **Ground truth queried**: `src/database/schema.sql` and `migrations/` on 2026-12-23: the only vector column is `innovation_proposals.concept_embedding vector(1536)`; `discoveries` has no embedding. UPG-17's acceptance assumes discovery embeddings that do not exist, recorded in UPG-61 as a named gap. The local LLM server serves a chat model only.
+- **Action**: UPG-61 added to `upgrades-roadmap.md` (backlog 12 to 13, total 60 to 61). Frontend work follows the API stage that ships C-10 and C-11.
+- **Reversibility**: Reversible. Revert the PR; UPG-61 can be removed or rescheduled.
+- **Owner and review trigger**: PM Desk console thread. Reopens when Sprint 3 scoring lands (revisit UPG-61 placement), or if a decision to add engagement to the plate payload is requested.
+

@@ -970,6 +970,23 @@ Items with value but lower priority or significant external dependencies. Tracke
 
 ---
 
+### UPG-61: Topic map (semantic projection of discoveries)
+
+**Gaps:** the console map plots two LLM scores against each other, so position repeats what the score numbers already say. No view shows what the discoveries are about, which topics are forming, or whether a new discovery lands inside an existing cluster or alone.  
+**Rationale:** Position by meaning turns the console map into the one view a list cannot give: nearby marks are about the same thing, clusters are topics that emerge from the data, and a discovery inside a dense cluster is different news from one in empty space. Proposed 2026-12-23 from the console rebuild (DEC-20261223-009). Verified against `schema.sql` and `migrations/` that discoveries have no embedding today: only `innovation_proposals.concept_embedding` exists, so UPG-17's "groups discoveries by embedding similarity" has no column to read. This item is the first consumer that makes the gap visible; it is not a substitute for UPG-17.  
+**Needs, in order:**
+- An embedding model endpoint through the UPG-44 provider abstraction (local OpenAI-compatible endpoint first; the local server in use today serves a chat model only, so a separate embedding model is required)
+- A nullable `discoveries.embedding` column with a dimension and provider recorded per row, plus an index, as an additive migration (UPG-17 needs the same column; whichever item lands first owns the migration)
+- Embed on store, and a backfill job for existing rows that is resumable and rate limited to the local model's speed
+- A deterministic 2D projection step run server-side (PCA or UMAP with a fixed seed), stored with a projection version so marks do not jump between page loads
+- A read API returning projected coordinates per discovery (new public contract, Tier 2 decision package before build)
+- Console: the Home map switches its position encoding to the projection, contours become topic territories labelled from the cluster themes UPG-17 produces
+**Placement:** after Sprint 3 (UPG-08 to UPG-10, scoring) and alongside Sprint 6 (UPG-17, UPG-18), because the same embeddings and clustering feed correlation and trends. Do not start before UPG-44 and the embedding column exist.  
+**Dependencies:** UPG-09, UPG-17, UPG-44  
+**Branch:** `upg/upg-61-topic-map`
+
+---
+
 ## Dependency Graph
 
 ```
@@ -1037,8 +1054,8 @@ GL-31 (go-live complete)
 | 10 | UPG-32, 33, 34, 35, 36 | Multi-tenancy, auth, and audit | Week 9, second half |
 | 11 | UPG-37, 38, 39, 40, 41 | Observability and reliability | Week 11, first half |
 | 12 | UPG-42, 43, 44, 45, 46, 47, 48 | Local mode, deployment, hardening | Week 11, second half |
-| Backlog | UPG-49 through UPG-60 | Deferred items | Not scheduled |
+| Backlog | UPG-49 through UPG-61 | Deferred items | Not scheduled |
 
 **Total scheduled items:** 48  
-**Total backlog items:** 12  
-**Total:** 60  
+**Total backlog items:** 13  
+**Total:** 61  
