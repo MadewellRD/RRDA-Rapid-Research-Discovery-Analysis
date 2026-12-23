@@ -19,7 +19,7 @@ const clients = new Map<string, OpenAI>();
 function requireKey(resolved: ResolvedSlot): void {
   if (!resolved.apiKey) {
     throw new Error(
-      `The ${resolved.slot} model slot has no API key. Set OPENAI_API_KEY (or ${SLOT_KEYS[resolved.slot].API_KEY}), or set LLM_PROVIDER=bitnet or a base URL for a local server.`
+      `The ${resolved.slot} model slot has no API key. Set OPENAI_API_KEY, or set LLM_PROVIDER=bitnet, or point the slot at a named endpoint (${SLOT_KEYS[resolved.slot].ENDPOINT}) for a server that needs none.`
     );
   }
 }
@@ -36,22 +36,27 @@ function clientFor(resolved: ResolvedSlot): OpenAI {
 }
 
 /**
- * Per-slot concurrency limit. A single local server queues parallel calls and
- * they time out behind each other, so each slot admits at most its configured
- * number of calls at once and the rest wait their turn. The limit is read at
- * each admission, so a live change applies to the next call.
+ * Per-endpoint concurrency limit. A single local server queues parallel calls
+ * and they time out behind each other, so each endpoint admits at most its
+ * configured number of calls at once, whichever slots they come from, and the
+ * rest wait their turn. The limit is read at each admission, so a live change
+ * applies to the next call.
  */
 interface SlotGate {
   active: number;
   waiters: Array<() => void>;
 }
-const gates = new Map<SlotName, SlotGate>();
+const gates = new Map<string, SlotGate>();
 
 async function withConcurrencyLimit<T>(slot: SlotName, fn: () => Promise<T>): Promise<T> {
-  let gate = gates.get(slot);
+  // The limit belongs to the endpoint, so two slots on one local server share
+  // it instead of each sending that server its own parallel calls.
+  const { endpoint } = resolveSlot(slot);
+  const gateKey = endpoint.toLowerCase();
+  let gate = gates.get(gateKey);
   if (!gate) {
     gate = { active: 0, waiters: [] };
-    gates.set(slot, gate);
+    gates.set(gateKey, gate);
   }
   while (gate.active >= resolveSlot(slot).concurrency) {
     await new Promise<void>((resolve) => gate!.waiters.push(resolve));
@@ -65,9 +70,9 @@ async function withConcurrencyLimit<T>(slot: SlotName, fn: () => Promise<T>): Pr
   }
 }
 
-/** Calls waiting for a slot to free up, for tests and diagnostics. */
-export function slotQueueLength(slot: SlotName): number {
-  return gates.get(slot)?.waiters.length ?? 0;
+/** Calls waiting for an endpoint to free up, for tests and diagnostics. */
+export function endpointQueueLength(endpoint: string): number {
+  return gates.get(endpoint.toLowerCase())?.waiters.length ?? 0;
 }
 
 type ChatBody = Omit<OpenAI.Chat.ChatCompletionCreateParamsNonStreaming, 'model'> & { model?: string };

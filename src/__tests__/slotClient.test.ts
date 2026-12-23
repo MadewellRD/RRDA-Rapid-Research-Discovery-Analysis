@@ -1,11 +1,20 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createSlotClient, slotQueueLength } from '../llm/client.js';
-import { SLOT_KEYS, SLOT_NAMES, describeSlots } from '../llm/slots.js';
+import { createSlotClient, endpointQueueLength } from '../llm/client.js';
+import { SLOT_KEYS, ENDPOINT_KEYS, SLOT_NAMES, describeSlots } from '../llm/slots.js';
 import { resetSettingsForTests } from '../config/settings.js';
 
-const ALL_SLOT_KEYS = SLOT_NAMES.flatMap((s) => Object.values(SLOT_KEYS[s]));
+const ALL_SLOT_KEYS = [...SLOT_NAMES.flatMap((s) => Object.values(SLOT_KEYS[s])), ...ENDPOINT_KEYS.flatMap((e) => Object.values(e))];
+
+/** Defines endpoint n from the environment. */
+function endpoint(n: 1 | 2 | 3 | 4, name: string, baseUrl: string, extra: { key?: string; concurrency?: string } = {}): void {
+  const keys = ENDPOINT_KEYS[n - 1];
+  vi.stubEnv(keys.NAME, name);
+  vi.stubEnv(keys.BASE_URL, baseUrl);
+  if (extra.key) vi.stubEnv(keys.API_KEY, extra.key);
+  if (extra.concurrency) vi.stubEnv(keys.CONCURRENCY, extra.concurrency);
+}
 const LEGACY = ['LLM_PROVIDER', 'BITNET_BASE_URL', 'BITNET_MODEL', 'INNOVATION_MODEL', 'INNOVATION_CREATIVE_MODEL', 'OPENAI_API_KEY', 'LLM_TIMEOUT_SECONDS'];
 
 interface Seen {
@@ -71,10 +80,11 @@ describe('slot clients (G-11 item 2)', () => {
     const localUrl = await local.start();
     const hostedUrl = await hosted.start();
     try {
-      vi.stubEnv('LLM_SCORING_BASE_URL', localUrl);
+      endpoint(1, 'laptop', localUrl);
+      endpoint(2, 'hosted', hostedUrl, { key: 'sk-hosted' });
+      vi.stubEnv('LLM_SCORING_ENDPOINT', 'laptop');
       vi.stubEnv('LLM_SCORING_MODEL', 'local-model');
-      vi.stubEnv('LLM_SYNTHESIS_BASE_URL', hostedUrl);
-      vi.stubEnv('LLM_SYNTHESIS_API_KEY', 'sk-hosted');
+      vi.stubEnv('LLM_SYNTHESIS_ENDPOINT', 'hosted');
       vi.stubEnv('LLM_SYNTHESIS_MODEL', 'hosted-model');
 
       const scoring = await createSlotClient('scoring').chat.completions.create({ messages });
@@ -90,18 +100,19 @@ describe('slot clients (G-11 item 2)', () => {
     }
   });
 
-  it('the scoring key is never sent to a slot that points at another server', async () => {
+  it('a key is sent only to the endpoint it belongs to', async () => {
     const a = stub('a');
     const b = stub('b');
     const aUrl = await a.start();
     const bUrl = await b.start();
     try {
-      vi.stubEnv('LLM_SCORING_BASE_URL', aUrl);
-      vi.stubEnv('LLM_SCORING_API_KEY', 'sk-scoring-only');
-      vi.stubEnv('LLM_CLUSTERING_BASE_URL', bUrl);
+      endpoint(1, 'a', aUrl, { key: 'sk-a-only' });
+      endpoint(2, 'b', bUrl);
+      vi.stubEnv('LLM_SCORING_ENDPOINT', 'a');
+      vi.stubEnv('LLM_CLUSTERING_ENDPOINT', 'b');
       await createSlotClient('scoring').chat.completions.create({ messages });
       await createSlotClient('clustering').chat.completions.create({ messages });
-      expect(a.seen[0].auth).toBe('Bearer sk-scoring-only');
+      expect(a.seen[0].auth).toBe('Bearer sk-a-only');
       expect(b.seen[0].auth).toBe('Bearer not-needed');
     } finally {
       await a.stop();
@@ -113,7 +124,8 @@ describe('slot clients (G-11 item 2)', () => {
     const s = stub('s');
     const url = await s.start();
     try {
-      vi.stubEnv('LLM_SCORING_BASE_URL', url);
+      endpoint(1, 'one', url);
+      vi.stubEnv('LLM_SCORING_ENDPOINT', 'one');
       vi.stubEnv('LLM_SCORING_MODEL', 'm-scoring');
       await createSlotClient('clustering').chat.completions.create({ messages });
       await createSlotClient('clustering').chat.completions.create({ messages, model: 'explicit' });
@@ -127,7 +139,8 @@ describe('slot clients (G-11 item 2)', () => {
     const s = stub('s');
     const url = await s.start();
     try {
-      vi.stubEnv('LLM_SCORING_BASE_URL', url);
+      endpoint(1, 'one', url);
+      vi.stubEnv('LLM_SCORING_ENDPOINT', 'one');
       vi.stubEnv('LLM_SCORING_MODEL', 'chat-only');
       const out = await createSlotClient('embeddings').embeddings.create({ input: 'x' });
       expect(out.data[0].embedding).toEqual([0.5, 0.25]);
@@ -137,19 +150,20 @@ describe('slot clients (G-11 item 2)', () => {
     }
   });
 
-  it('concurrency 1 serialises calls on a slot; 3 lets three run together', async () => {
+  it('concurrency 1 serialises calls to an endpoint, even across different slots; 3 lets three run together', async () => {
     const s = stub('s', 60);
     const url = await s.start();
     try {
-      vi.stubEnv('LLM_SCORING_BASE_URL', url);
-      vi.stubEnv('LLM_SCORING_CONCURRENCY', '1');
-      const client = createSlotClient('scoring');
-      const calls = [1, 2, 3, 4].map(() => client.chat.completions.create({ messages }));
+      endpoint(1, 'laptop', url, { concurrency: '1' });
+      vi.stubEnv('LLM_SCORING_ENDPOINT', 'laptop');
+      const scoring = createSlotClient('scoring');
+      const clustering = createSlotClient('clustering');
+      const calls = [scoring, clustering, scoring, clustering].map((c) => c.chat.completions.create({ messages }));
       await Promise.resolve();
-      expect(slotQueueLength('scoring')).toBeGreaterThan(0);
+      expect(endpointQueueLength('laptop')).toBeGreaterThan(0);
       await Promise.all(calls);
       expect(s.maxInFlight()).toBe(1);
-      expect(slotQueueLength('scoring')).toBe(0);
+      expect(endpointQueueLength('laptop')).toBe(0);
     } finally {
       await s.stop();
     }
@@ -157,8 +171,8 @@ describe('slot clients (G-11 item 2)', () => {
     const t = stub('t', 60);
     const url2 = await t.start();
     try {
-      vi.stubEnv('LLM_SCORING_BASE_URL', url2);
-      vi.stubEnv('LLM_SCORING_CONCURRENCY', '3');
+      endpoint(2, 'wide', url2, { concurrency: '3' });
+      vi.stubEnv('LLM_SCORING_ENDPOINT', 'wide');
       const client = createSlotClient('scoring');
       await Promise.all([1, 2, 3, 4, 5, 6].map(() => client.chat.completions.create({ messages })));
       expect(t.maxInFlight()).toBe(3);
@@ -170,16 +184,15 @@ describe('slot clients (G-11 item 2)', () => {
   it('a failed call frees its place in the queue', async () => {
     const s = stub('s');
     const url = await s.start();
-    vi.stubEnv('LLM_SCORING_BASE_URL', url);
-    vi.stubEnv('LLM_SCORING_CONCURRENCY', '1');
-    vi.stubEnv('LLM_SCORING_TIMEOUT_SECONDS', '1');
+    endpoint(1, 'one', url, { concurrency: '1' });
+    vi.stubEnv('LLM_SCORING_ENDPOINT', 'one');
     const client = createSlotClient('scoring');
     await s.stop();
     await expect(client.chat.completions.create({ messages }, { maxRetries: 0 })).rejects.toBeTruthy();
     const s2 = stub('again');
     const url2 = await s2.start();
     try {
-      vi.stubEnv('LLM_SCORING_BASE_URL', url2);
+      vi.stubEnv(ENDPOINT_KEYS[0].BASE_URL, url2);
       const ok = await client.chat.completions.create({ messages });
       expect(ok.choices[0].message.content).toBe('again');
     } finally {
@@ -187,21 +200,46 @@ describe('slot clients (G-11 item 2)', () => {
     }
   });
 
+  it('an endpoint URL changed in settings applies to the next call with no restart', async () => {
+    const a = stub('first');
+    const b = stub('second');
+    const aUrl = await a.start();
+    const bUrl = await b.start();
+    try {
+      endpoint(1, 'one', aUrl);
+      vi.stubEnv('LLM_SCORING_ENDPOINT', 'one');
+      const client = createSlotClient('scoring');
+      expect((await client.chat.completions.create({ messages })).choices[0].message.content).toBe('first');
+      vi.stubEnv(ENDPOINT_KEYS[0].BASE_URL, bUrl);
+      expect((await client.chat.completions.create({ messages })).choices[0].message.content).toBe('second');
+    } finally {
+      await a.stop();
+      await b.stop();
+    }
+  });
+
   it('refuses to build a hosted slot client with no key, naming the settings to set', () => {
-    expect(() => createSlotClient('scoring')).toThrow(/scoring model slot has no API key.*OPENAI_API_KEY.*LLM_SCORING_API_KEY/);
+    expect(() => createSlotClient('scoring')).toThrow(/scoring model slot has no API key.*OPENAI_API_KEY.*LLM_SCORING_ENDPOINT/);
     vi.stubEnv('OPENAI_API_KEY', 'sk-x');
     expect(() => createSlotClient('scoring')).not.toThrow();
   });
 
-  it('describeSlots lists every slot with host and model and never prints a key', () => {
-    vi.stubEnv('LLM_SCORING_BASE_URL', 'http://user:pw@gpu-box:8080/v1?token=abc');
-    vi.stubEnv('LLM_SCORING_API_KEY', 'sk-secret');
+  it('refuses to build a client for an endpoint that is not defined', () => {
+    vi.stubEnv('LLM_SYNTHESIS_ENDPOINT', 'ghost');
+    expect(() => createSlotClient('synthesis')).toThrow(/"ghost", which is not defined/);
+  });
+
+  it('describeSlots lists every slot with endpoint, host and model, and never prints a key; an unusable slot is reported', () => {
+    endpoint(1, 'gpu', 'http://user:pw@gpu-box:8080/v1?token=abc', { key: 'sk-secret' });
+    vi.stubEnv('LLM_SCORING_ENDPOINT', 'gpu');
+    vi.stubEnv('LLM_SYNTHESIS_ENDPOINT', 'ghost');
     const lines = describeSlots();
     expect(lines).toHaveLength(SLOT_NAMES.length);
     const text = lines.join('\n');
-    expect(text).toContain('[scoring] gpu-box:8080');
+    expect(text).toContain('[scoring] endpoint gpu (gpu-box:8080)');
+    expect(text).toContain('[synthesis] NOT USABLE');
     expect(text).not.toContain('sk-secret');
-    expect(text).not.toContain('pw');
+    expect(text).not.toContain('pw@');
     expect(text).not.toContain('token=abc');
   });
 });

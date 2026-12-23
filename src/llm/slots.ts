@@ -1,28 +1,42 @@
 import { getSetting } from '../config/settings.js';
-import { SLOT_KEYS, SLOT_NAMES, type SlotName } from './slotKeys.js';
+import { DEFAULT_ENDPOINT_NAME, ENDPOINT_KEYS, SLOT_KEYS, SLOT_NAMES, type SlotField, type SlotName } from './slotKeys.js';
 
-export { SLOT_KEYS, SLOT_NAMES, SLOT_FIELDS, SLOT_LABELS, type SlotName, type SlotField } from './slotKeys.js';
+export { SLOT_KEYS, ENDPOINT_KEYS, ENDPOINT_COUNT, ENDPOINT_FIELDS, DEFAULT_ENDPOINT_NAME, SLOT_NAMES, SLOT_FIELDS, SLOT_LABELS, type SlotName, type SlotField, type EndpointField } from './slotKeys.js';
 
 /**
- * G-11: model slots. Each task that calls a model is a slot with its own
- * endpoint (base URL and key), model, timeout and concurrency, chosen by the
- * operator through the settings registry. An unset field falls back as
- * described on resolveSlot(), so an unchanged .env resolves to exactly the
- * endpoint and model the process-wide provider switch gave before.
+ * G-11: model slots and named endpoints. An endpoint (name, base URL, key,
+ * concurrency) is defined once; each task that calls a model is a slot that
+ * picks an endpoint by name and sets its own model and timeout. An unset slot
+ * inherits from scoring, and an unset scoring slot uses the legacy provider
+ * settings as the implicit endpoint named "default", so an unchanged .env
+ * resolves to exactly the endpoint and model the process-wide provider switch
+ * gave before.
  */
+
+/** A slot or endpoint setting that cannot be resolved. Fails closed: nothing is sent anywhere else instead. */
+export class SlotConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SlotConfigError';
+  }
+}
+
 /** What a slot will use right now, after inheritance and the legacy environment mapping. */
 export interface ResolvedSlot {
   slot: SlotName;
+  /** Name of the endpoint in use, "default" for the legacy provider settings. Calls to one endpoint share its concurrency limit. */
+  endpoint: string;
   /** undefined means the OpenAI SDK default (api.openai.com). */
   baseURL: string | undefined;
   apiKey: string;
   model: string;
   timeoutMs: number;
+  /** Most simultaneous calls to the endpoint. */
   concurrency: number;
   /** True when the base URL is a private or loopback address (a local server). */
   local: boolean;
   /** Where each field came from, for the settings screen and for tests. */
-  sources: Record<'baseURL' | 'apiKey' | 'model' | 'timeout' | 'concurrency', 'slot' | 'scoring' | 'legacy' | 'default'>;
+  sources: Record<'endpoint' | 'model' | 'timeout' | 'concurrency', 'slot' | 'scoring' | 'legacy' | 'default'>;
 }
 
 /**
@@ -59,7 +73,7 @@ const DEFAULT_EMBEDDING_MODEL = 'text-embedding-3-small';
 export const DEFAULT_LOCAL_CONCURRENCY = 1;
 export const DEFAULT_HOSTED_CONCURRENCY = 4;
 
-function get(slot: SlotName, field: keyof (typeof SLOT_KEYS)['scoring']): string | undefined {
+function getSlot(slot: SlotName, field: SlotField): string | undefined {
   const value = getSetting(SLOT_KEYS[slot][field]);
   return value === undefined || value.trim() === '' ? undefined : value.trim();
 }
@@ -87,47 +101,43 @@ export function isPrivateBaseUrl(baseURL: string | undefined): boolean {
   return !host.includes('.');
 }
 
-function sameEndpoint(a: string | undefined, b: string | undefined): boolean {
-  const norm = (u: string | undefined) => (u ?? '').replace(/\/+$/, '').toLowerCase();
-  return norm(a) === norm(b);
-}
-
-interface Endpoint {
+interface EndpointDef {
+  name: string;
   baseURL: string | undefined;
   apiKey: string;
-  baseSource: 'slot' | 'legacy';
-  keySource: 'slot' | 'legacy' | 'default';
+  /** The operator's own limit, if set. */
+  concurrency: number | undefined;
 }
 
-/** The scoring slot's endpoint: its own settings, else the legacy provider switch. */
-function scoringEndpoint(): Endpoint {
-  const baseURL = get('scoring', 'BASE_URL');
-  const apiKey = get('scoring', 'API_KEY');
+/** The legacy provider settings as an endpoint: the endpoint every slot used before slots existed. */
+function defaultEndpoint(): EndpointDef {
   if (legacyIsLocal()) {
-    return {
-      baseURL: baseURL ?? (getSetting('BITNET_BASE_URL') || DEFAULT_LOCAL_BASE_URL),
-      apiKey: apiKey ?? LOCAL_PLACEHOLDER_KEY,
-      baseSource: baseURL ? 'slot' : 'legacy',
-      keySource: apiKey ? 'slot' : 'legacy',
-    };
+    return { name: DEFAULT_ENDPOINT_NAME, baseURL: getSetting('BITNET_BASE_URL') || DEFAULT_LOCAL_BASE_URL, apiKey: LOCAL_PLACEHOLDER_KEY, concurrency: undefined };
   }
-  return {
-    baseURL,
-    // The hosted OPENAI_API_KEY belongs to OpenAI. Once scoring is pointed at a
-    // base URL of its own, that key is not sent there; the endpoint gets its own
-    // key or the no-key placeholder.
-    apiKey: apiKey ?? (baseURL ? LOCAL_PLACEHOLDER_KEY : getSetting('OPENAI_API_KEY') ?? ''),
-    baseSource: baseURL ? 'slot' : 'legacy',
-    keySource: apiKey ? 'slot' : baseURL ? 'default' : 'legacy',
-  };
+  return { name: DEFAULT_ENDPOINT_NAME, baseURL: undefined, apiKey: getSetting('OPENAI_API_KEY') ?? '', concurrency: undefined };
 }
 
-function scoringModel(): { model: string; source: 'slot' | 'legacy' } {
-  const own = get('scoring', 'MODEL');
-  if (own) return { model: own, source: 'slot' };
-  return legacyIsLocal()
-    ? { model: getSetting('BITNET_MODEL') || DEFAULT_LOCAL_MODEL, source: 'legacy' }
-    : { model: getSetting('INNOVATION_MODEL') || DEFAULT_HOSTED_SCORING_MODEL, source: 'legacy' };
+/** The endpoint a name refers to. Names match without regard to case. An unknown name or one with no URL fails closed. */
+function endpointNamed(name: string, slot: SlotName): EndpointDef {
+  if (name.toLowerCase() === DEFAULT_ENDPOINT_NAME) return defaultEndpoint();
+  for (const keys of ENDPOINT_KEYS) {
+    const entryName = getSetting(keys.NAME)?.trim();
+    if (!entryName || entryName.toLowerCase() !== name.toLowerCase()) continue;
+    const baseURL = getSetting(keys.BASE_URL)?.trim();
+    if (!baseURL) {
+      throw new SlotConfigError(`The ${slot} model slot uses endpoint "${name}", which has no server URL. Set ${keys.BASE_URL}.`);
+    }
+    const key = getSetting(keys.API_KEY)?.trim();
+    const own = Number.parseInt(getSetting(keys.CONCURRENCY) ?? '', 10);
+    return { name: entryName, baseURL, apiKey: key || LOCAL_PLACEHOLDER_KEY, concurrency: Number.isInteger(own) && own >= 1 ? own : undefined };
+  }
+  throw new SlotConfigError(
+    `The ${slot} model slot uses endpoint "${name}", which is not defined. Define it in the LLM_ENDPOINT_<n>_NAME settings, or use "${DEFAULT_ENDPOINT_NAME}" for the provider settings.`
+  );
+}
+
+function scoringModel(): string {
+  return legacyIsLocal() ? getSetting('BITNET_MODEL') || DEFAULT_LOCAL_MODEL : getSetting('INNOVATION_MODEL') || DEFAULT_HOSTED_SCORING_MODEL;
 }
 
 /** Model used by creative slots when nothing is set: the old creative model, or the local model. */
@@ -140,12 +150,12 @@ function legacyCreativeModel(): string {
 /**
  * Resolves one slot.
  *
- * Endpoint (base URL and key): the slot's own base URL wins. A slot that sets
- * no base URL inherits the scoring endpoint, key included. A slot that sets its
- * own base URL never inherits scoring's key unless the URL is the same server,
- * so a key is never sent to a different host than the one it was set for; with
- * no key of its own it gets the no-key placeholder, which is right for a local
- * server.
+ * Endpoint: the slot's own, else the scoring slot's own, else "default" (the
+ * legacy provider settings). A key belongs to its endpoint and goes nowhere
+ * else, so there is no case where a key reaches a host it was not set for. A
+ * named endpoint with no key gets the no-key placeholder, which is right for a
+ * local server. An endpoint name that is not defined, or has no URL, throws
+ * SlotConfigError.
  *
  * Model: the slot's own, else (for clustering, synthesis and deep analysis) the
  * explicitly set scoring model, else the legacy name for that task (clustering
@@ -153,60 +163,49 @@ function legacyCreativeModel(): string {
  * Embeddings never inherit a chat model; they default to text-embedding-3-small.
  *
  * Timeout: the slot's own, else the scoring slot's own, else LLM_TIMEOUT_SECONDS,
- * else 1800 s. Concurrency: the slot's own, else the scoring slot's own, else 1
- * for a private or loopback endpoint and 4 for any other.
+ * else 1800 s. Concurrency belongs to the endpoint: its own setting, else 1 for
+ * a private or loopback address and 4 for any other.
  */
 export function resolveSlot(slot: SlotName): ResolvedSlot {
-  const scoring = scoringEndpoint();
-  const ownBase = slot === 'scoring' ? undefined : get(slot, 'BASE_URL');
-  const ownKey = slot === 'scoring' ? undefined : get(slot, 'API_KEY');
-
-  let baseURL: string | undefined;
-  let apiKey: string;
-  let baseSource: ResolvedSlot['sources']['baseURL'];
-  let keySource: ResolvedSlot['sources']['apiKey'];
-  if (slot === 'scoring') {
-    baseURL = scoring.baseURL;
-    apiKey = scoring.apiKey;
-    baseSource = scoring.baseSource;
-    keySource = scoring.keySource;
-  } else if (ownBase && !sameEndpoint(ownBase, scoring.baseURL)) {
-    baseURL = ownBase;
-    apiKey = ownKey ?? LOCAL_PLACEHOLDER_KEY;
-    baseSource = 'slot';
-    keySource = ownKey ? 'slot' : 'default';
+  const ownEndpoint = getSlot(slot, 'ENDPOINT');
+  const scoringEndpointName = getSlot('scoring', 'ENDPOINT');
+  let endpointName: string;
+  let endpointSource: ResolvedSlot['sources']['endpoint'];
+  if (ownEndpoint) {
+    endpointName = ownEndpoint;
+    endpointSource = 'slot';
+  } else if (slot !== 'scoring' && scoringEndpointName) {
+    endpointName = scoringEndpointName;
+    endpointSource = 'scoring';
   } else {
-    baseURL = ownBase ?? scoring.baseURL;
-    apiKey = ownKey ?? scoring.apiKey;
-    baseSource = ownBase ? 'slot' : scoring.baseSource === 'slot' ? 'scoring' : 'legacy';
-    keySource = ownKey ? 'slot' : scoring.keySource === 'slot' ? 'scoring' : scoring.keySource;
+    endpointName = DEFAULT_ENDPOINT_NAME;
+    endpointSource = 'legacy';
   }
+  const endpoint = endpointNamed(endpointName, slot);
 
   let model: string;
   let modelSource: ResolvedSlot['sources']['model'];
-  const ownModel = get(slot, 'MODEL');
+  const ownModel = getSlot(slot, 'MODEL');
+  const scoringOwnModel = getSlot('scoring', 'MODEL');
   if (ownModel) {
     model = ownModel;
     modelSource = 'slot';
-  } else if (slot === 'scoring') {
-    ({ model } = scoringModel());
-    modelSource = 'legacy';
   } else if (slot === 'embeddings') {
     model = DEFAULT_EMBEDDING_MODEL;
     modelSource = 'default';
-  } else if (get('scoring', 'MODEL')) {
-    model = get('scoring', 'MODEL') as string;
+  } else if (slot !== 'scoring' && scoringOwnModel) {
+    model = scoringOwnModel;
     modelSource = 'scoring';
-  } else if (slot === 'clustering') {
-    model = scoringModel().model;
+  } else if (slot === 'scoring' || slot === 'clustering') {
+    model = scoringModel();
     modelSource = 'legacy';
   } else {
     model = legacyCreativeModel();
     modelSource = 'legacy';
   }
 
-  const ownTimeout = Number(get(slot, 'TIMEOUT_SECONDS'));
-  const scoringTimeout = Number(get('scoring', 'TIMEOUT_SECONDS'));
+  const ownTimeout = Number(getSlot(slot, 'TIMEOUT_SECONDS'));
+  const scoringTimeout = Number(getSlot('scoring', 'TIMEOUT_SECONDS'));
   let timeoutMs: number;
   let timeoutSource: ResolvedSlot['sources']['timeout'];
   if (Number.isFinite(ownTimeout) && ownTimeout > 0) {
@@ -220,31 +219,19 @@ export function resolveSlot(slot: SlotName): ResolvedSlot {
     timeoutSource = 'legacy';
   }
 
-  const local = isPrivateBaseUrl(baseURL);
-  const ownConcurrency = Number.parseInt(get(slot, 'CONCURRENCY') ?? '', 10);
-  const scoringConcurrency = Number.parseInt(get('scoring', 'CONCURRENCY') ?? '', 10);
-  let concurrency: number;
-  let concurrencySource: ResolvedSlot['sources']['concurrency'];
-  if (Number.isInteger(ownConcurrency) && ownConcurrency >= 1) {
-    concurrency = ownConcurrency;
-    concurrencySource = 'slot';
-  } else if (slot !== 'scoring' && Number.isInteger(scoringConcurrency) && scoringConcurrency >= 1) {
-    concurrency = scoringConcurrency;
-    concurrencySource = 'scoring';
-  } else {
-    concurrency = local ? DEFAULT_LOCAL_CONCURRENCY : DEFAULT_HOSTED_CONCURRENCY;
-    concurrencySource = 'default';
-  }
+  const local = isPrivateBaseUrl(endpoint.baseURL);
+  const concurrency = endpoint.concurrency ?? (local ? DEFAULT_LOCAL_CONCURRENCY : DEFAULT_HOSTED_CONCURRENCY);
 
   return {
     slot,
-    baseURL,
-    apiKey,
+    endpoint: endpoint.name,
+    baseURL: endpoint.baseURL,
+    apiKey: endpoint.apiKey,
     model,
     timeoutMs,
     concurrency,
     local,
-    sources: { baseURL: baseSource, apiKey: keySource, model: modelSource, timeout: timeoutSource, concurrency: concurrencySource },
+    sources: { endpoint: endpointSource, model: modelSource, timeout: timeoutSource, concurrency: endpoint.concurrency ? 'slot' : 'default' },
   };
 }
 
@@ -254,7 +241,12 @@ export function resolveSlot(slot: SlotName): ResolvedSlot {
  */
 export function describeSlots(): string[] {
   return SLOT_NAMES.map((name) => {
-    const r = resolveSlot(name);
+    let r: ResolvedSlot;
+    try {
+      r = resolveSlot(name);
+    } catch (err) {
+      return `   [${name}] NOT USABLE: ${err instanceof Error ? err.message : String(err)}`;
+    }
     let host = 'api.openai.com';
     if (r.baseURL) {
       try {
@@ -263,6 +255,6 @@ export function describeSlots(): string[] {
         host = 'invalid base URL';
       }
     }
-    return `   [${name}] ${host}, model ${r.model}, concurrency ${r.concurrency}, timeout ${Math.round(r.timeoutMs / 1000)}s`;
+    return `   [${name}] endpoint ${r.endpoint} (${host}), model ${r.model}, concurrency ${r.concurrency}, timeout ${Math.round(r.timeoutMs / 1000)}s`;
   });
 }

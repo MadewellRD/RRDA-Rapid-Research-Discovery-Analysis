@@ -112,6 +112,12 @@ A future rotation job must: open every `config_overrides.enc` row with the key v
 | `readBy` is declared, not derived | Which process constructs which reader is a code fact the registry states by hand | The registry invariant test covers that a reader exists, not which process |
 | Master key loss is unrecoverable by design | Secrets are encrypted at rest; there is no escrow | Operator backup of the key, documented in `.env.example` |
 
-## Addendum DEC-20261223-027: model slot keys
+## Addendum DEC-20261223-027: model endpoints and slots
 
-Twenty-five keys register the five model slots (scoring, clustering, synthesis, deep analysis, embeddings), five per slot, group `Models: <slot>`, all read by both processes: `LLM_<SLOT>_BASE_URL` (url, live), `LLM_<SLOT>_API_KEY` (secret, restart), `LLM_<SLOT>_MODEL` (string, live), `LLM_<SLOT>_TIMEOUT_SECONDS` (int 1 to 86400, live) and `LLM_<SLOT>_CONCURRENCY` (int 1 to 64, live), with `DEEP_ANALYSIS` for the deep analysis slot. None has a registry default: resolution is in `src/llm/slots.ts`, so an unset field falls back as the doc comment on `resolveSlot` states. The legacy keys (`LLM_PROVIDER`, `BITNET_*`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, `OPENAI_API_KEY`, `LLM_TIMEOUT_SECONDS`) keep working as the fallback.
+Thirty-one keys. Named endpoints are defined once and chosen by name; slots are the tasks that call a model.
+
+Endpoints, four entries (n = 1 to 4), group `Models: endpoint n`, read by both processes: `LLM_ENDPOINT_n_NAME` (string, live), `LLM_ENDPOINT_n_BASE_URL` (url, live), `LLM_ENDPOINT_n_API_KEY` (secret, restart) and `LLM_ENDPOINT_n_CONCURRENCY` (int 1 to 64, live). Concurrency is the most simultaneous calls to that server across every slot that uses it. Unset: 1 for a private or loopback address, 4 for any other. The name `default` is reserved for the legacy provider settings and cannot be redefined. The registry has no structured or dynamic keys, so the pool is fixed at four entries.
+
+Slots, five (scoring, clustering, synthesis, deep analysis, embeddings), group `Models: <slot>`: `LLM_<SLOT>_ENDPOINT` (string, live; an endpoint name), `LLM_<SLOT>_MODEL` (string, live) and `LLM_<SLOT>_TIMEOUT_SECONDS` (int 1 to 86400, live), with `DEEP_ANALYSIS` for deep analysis. None has a registry default; resolution is in `src/llm/slots.ts`. An unset slot inherits the scoring slot's endpoint, model and timeout; an unset scoring slot uses the legacy provider settings (`LLM_PROVIDER`, `BITNET_*`, `OPENAI_API_KEY`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, `LLM_TIMEOUT_SECONDS`) as the endpoint `default`, so an unchanged environment resolves as before.
+
+A key belongs to its endpoint and is never sent to another. `OPENAI_API_KEY` goes only to the `default` endpoint. A slot that names an endpoint that is not defined, or has no URL, fails closed with a message naming the setting; nothing is sent to a fallback server.
