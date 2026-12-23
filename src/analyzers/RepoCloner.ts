@@ -1,4 +1,5 @@
 import logger from '../logger.js';
+import { getSetting } from '../config/settings.js';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
@@ -20,8 +21,8 @@ export class RepoCloner {
 
   constructor() {
     this.clonesDir = process.env.CLONES_DIRECTORY || './clones';
-    this.maxSizeMB = parseInt(process.env.MAX_CLONE_SIZE_MB || '500');
-    this.retentionHours = parseInt(process.env.CLONE_RETENTION_HOURS || '1');
+    this.maxSizeMB = parseInt(getSetting('MAX_CLONE_SIZE_MB') || '500');
+    this.retentionHours = parseInt(getSetting('CLONE_RETENTION_HOURS') || '1');
 
     // Ensure clones directory exists
     if (!fs.existsSync(this.clonesDir)) {

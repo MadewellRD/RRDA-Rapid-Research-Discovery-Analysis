@@ -1,5 +1,6 @@
 import logger from '../logger.js';
 import { Octokit } from '@octokit/rest';
+import { getSetting } from '../config/settings.js';
 import { z } from 'zod';
 import { Discovery } from '../types/index.js';
 import { BaseScannerPlugin, probeHealth } from './BaseScannerPlugin.js';
@@ -71,8 +72,8 @@ export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
     // account is usable whenever its token is set (DEF-20261222-002).
     const slots = [1, 2].map((n) => ({
       n,
-      token: (process.env[`GITHUB_TOKEN_${n}`] ?? '').trim(),
-      username: (process.env[`GITHUB_USERNAME_${n}`] ?? '').trim(),
+      token: (getSetting(`GITHUB_TOKEN_${n}`) ?? '').trim(),
+      username: (getSetting(`GITHUB_USERNAME_${n}`) ?? '').trim(),
     }));
     this.accounts = slots
       .filter((slot) => slot.token)

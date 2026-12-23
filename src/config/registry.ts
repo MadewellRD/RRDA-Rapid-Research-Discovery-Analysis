@@ -1,0 +1,131 @@
+/**
+ * Settings registry (DEC-20261223-007, DEF-20261222-001).
+ *
+ * The single declaration of every operator-visible setting: what it is, who
+ * may change it, and when a change takes effect. A key appears here only if
+ * running code reads it, through getSetting(). The console renders this
+ * registry; it never invents keys.
+ *
+ * apply modes:
+ *   live      a stored override takes effect in each process within one refresh
+ *             interval, because the reader calls getSetting() at every use.
+ *   restart   a stored override is picked up when a process starts; until then
+ *             the process keeps the value it started with and the console shows
+ *             the key as pending restart.
+ *   env-only  never writable through the API. The value comes from the
+ *             environment (a security control, or the bootstrap value that
+ *             protects everything else).
+ *
+ * Secrets are writable and database-authoritative. They are stored only as
+ * authenticated ciphertext (src/config/secretBox.ts), are never returned by
+ * any endpoint, and are reported as set or unset.
+ */
+
+export type SettingType = 'string' | 'int' | 'bool' | 'url' | 'email' | 'enum';
+export type ProcessName = 'api' | 'scheduler';
+export type ApplyMode = 'live' | 'restart' | 'env-only';
+
+export interface SettingDefinition {
+  key: string;
+  /** Short user-facing name. */
+  label: string;
+  /** Processes whose code reads this key at runtime. */
+  readBy: readonly ProcessName[];
+  group: string;
+  description: string;
+  type: SettingType;
+  apply: ApplyMode;
+  secret: boolean;
+  /** Value used when neither an override nor the environment supplies one. */
+  default?: string;
+  /** Allowed values for type enum. */
+  options?: readonly string[];
+  /** Inclusive bounds for type int. */
+  min?: number;
+  max?: number;
+}
+
+export const SETTINGS: readonly SettingDefinition[] = [
+  // LLM provider
+  { key: 'LLM_PROVIDER', label: 'LLM provider', readBy: ['api', 'scheduler'], group: 'LLM provider', description: 'Provider for scoring, analysis and innovation: openai or bitnet (any OpenAI-compatible local endpoint).', type: 'enum', options: ['openai', 'bitnet'], apply: 'restart', secret: false, default: 'openai' },
+  { key: 'BITNET_BASE_URL', label: 'Local model endpoint', readBy: ['api', 'scheduler'], group: 'LLM provider', description: 'OpenAI-compatible base URL used when LLM_PROVIDER is bitnet.', type: 'url', apply: 'restart', secret: false, default: 'http://localhost:8080/v1' },
+  { key: 'BITNET_MODEL', label: 'Local model name', readBy: ['api', 'scheduler'], group: 'LLM provider', description: 'Model name sent to the local endpoint, for both scoring and creative synthesis.', type: 'string', apply: 'restart', secret: false, default: 'bitnet-b1.58-2B-4T' },
+  { key: 'INNOVATION_MODEL', label: 'Hosted scoring model', readBy: ['api', 'scheduler'], group: 'LLM provider', description: 'Hosted-provider model for scoring and clustering.', type: 'string', apply: 'restart', secret: false, default: 'gpt-4o-mini' },
+  { key: 'INNOVATION_CREATIVE_MODEL', label: 'Hosted creative model', readBy: ['api', 'scheduler'], group: 'LLM provider', description: 'Hosted-provider model for creative synthesis.', type: 'string', apply: 'restart', secret: false, default: 'gpt-4o' },
+  { key: 'OPENAI_API_KEY', label: 'OpenAI API key', readBy: ['api', 'scheduler'], group: 'LLM provider', description: 'OpenAI API key.', type: 'string', apply: 'restart', secret: true },
+
+  // Notifications
+  { key: 'ALERT_EMAIL', label: 'Alert recipient', readBy: ['scheduler'], group: 'Notifications', description: 'Recipient for alert and digest email.', type: 'email', apply: 'live', secret: false, default: 'alerts@example.com' },
+  { key: 'SMTP_HOST', label: 'SMTP host', readBy: ['scheduler'], group: 'Notifications', description: 'SMTP server hostname.', type: 'string', apply: 'restart', secret: false, default: 'smtp.example.com' },
+  { key: 'SMTP_PORT', label: 'SMTP port', readBy: ['scheduler'], group: 'Notifications', description: 'SMTP server port.', type: 'int', min: 1, max: 65535, apply: 'restart', secret: false, default: '587' },
+  { key: 'SMTP_USER', label: 'SMTP user', readBy: ['scheduler'], group: 'Notifications', description: 'SMTP username, also used as the From address.', type: 'string', apply: 'restart', secret: false, default: '' },
+  { key: 'SMTP_PASSWORD', label: 'SMTP password', readBy: ['scheduler'], group: 'Notifications', description: 'SMTP password.', type: 'string', apply: 'restart', secret: true },
+  { key: 'SLACK_WEBHOOK_URL', label: 'Slack webhook', readBy: ['scheduler'], group: 'Notifications', description: 'Slack incoming webhook URL.', type: 'url', apply: 'restart', secret: true },
+
+  // Deep analysis storage
+  { key: 'MAX_CLONE_SIZE_MB', label: 'Largest clone (MB)', readBy: ['scheduler'], group: 'Deep analysis', description: 'Largest repository clone accepted for deep analysis, in MB.', type: 'int', min: 1, max: 20000, apply: 'restart', secret: false, default: '500' },
+  { key: 'CLONE_RETENTION_HOURS', label: 'Clone retention (hours)', readBy: ['scheduler'], group: 'Deep analysis', description: 'How long a clone is kept on disk, in hours.', type: 'int', min: 1, max: 720, apply: 'restart', secret: false, default: '1' },
+
+  // GitHub
+  { key: 'GITHUB_TOKEN_1', label: 'GitHub token 1', readBy: ['api', 'scheduler'], group: 'GitHub', description: 'Primary GitHub API token.', type: 'string', apply: 'restart', secret: true },
+  { key: 'GITHUB_TOKEN_2', label: 'GitHub token 2', readBy: ['api', 'scheduler'], group: 'GitHub', description: 'Secondary GitHub API token for rate-limit rotation.', type: 'string', apply: 'restart', secret: true },
+  { key: 'GITHUB_USERNAME_1', label: 'GitHub label 1', readBy: ['api', 'scheduler'], group: 'GitHub', description: 'Optional log label for the primary token.', type: 'string', apply: 'restart', secret: false },
+  { key: 'GITHUB_USERNAME_2', label: 'GitHub label 2', readBy: ['api', 'scheduler'], group: 'GitHub', description: 'Optional log label for the secondary token.', type: 'string', apply: 'restart', secret: false },
+
+  // Bootstrap and security controls: environment only, shown so they are visibly not editable
+  { key: 'SETTINGS_MASTER_KEY', label: 'Master encryption key', readBy: ['api', 'scheduler'], group: 'Security', description: 'Master key that encrypts secret settings at rest. Cannot live in the database it protects.', type: 'string', apply: 'env-only', secret: true },
+  { key: 'API_KEY', label: 'Admin API key', readBy: ['api'], group: 'Security', description: 'Admin API key for the console and admin endpoints.', type: 'string', apply: 'env-only', secret: true },
+  // API
+  { key: 'CORS_ORIGINS', label: 'Allowed browser origins', readBy: ['api'], group: 'API', description: 'Comma-separated browser origins allowed to call the API. Environment only: it is a security control.', type: 'string', apply: 'env-only', secret: false },
+];
+
+const BY_KEY = new Map(SETTINGS.map((s) => [s.key, s]));
+
+export function getDefinition(key: string): SettingDefinition | undefined {
+  return BY_KEY.get(key);
+}
+
+export function isWritable(def: SettingDefinition): boolean {
+  return def.apply !== 'env-only';
+}
+
+/** Plain-words reason a key cannot be edited through the API, or null when it can. */
+export function readOnlyReason(def: SettingDefinition): string | null {
+  if (isWritable(def)) return null;
+  return 'Environment only: set it in the deployment environment and restart. It is deliberately not stored in the database.';
+}
+
+export type ValidationResult = { ok: true; value: string } | { ok: false; message: string };
+
+/** Validates and normalises a proposed override for a writable key. */
+export function validateValue(def: SettingDefinition, raw: unknown): ValidationResult {
+  if (typeof raw !== 'string') return { ok: false, message: 'value must be a string' };
+  const value = raw.trim();
+  if (value === '') return { ok: false, message: 'value must not be empty; send null to remove the override' };
+  switch (def.type) {
+    case 'enum':
+      return def.options?.includes(value) ? { ok: true, value } : { ok: false, message: `must be one of: ${def.options?.join(', ')}` };
+    case 'bool':
+      return value === 'true' || value === 'false' ? { ok: true, value } : { ok: false, message: 'must be true or false' };
+    case 'int': {
+      if (!/^-?\d+$/.test(value)) return { ok: false, message: 'must be a whole number' };
+      const n = Number.parseInt(value, 10);
+      if (def.min !== undefined && n < def.min) return { ok: false, message: `must be at least ${def.min}` };
+      if (def.max !== undefined && n > def.max) return { ok: false, message: `must be at most ${def.max}` };
+      return { ok: true, value: String(n) };
+    }
+    case 'url': {
+      try {
+        const u = new URL(value);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, message: 'must be an http or https URL' };
+        return { ok: true, value };
+      } catch {
+        return { ok: false, message: 'must be a valid URL' };
+      }
+    }
+    case 'email':
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? { ok: true, value } : { ok: false, message: 'must be an email address' };
+    default:
+      return value.length <= 500 ? { ok: true, value } : { ok: false, message: 'must be at most 500 characters' };
+  }
+}

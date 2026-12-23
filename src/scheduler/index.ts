@@ -3,6 +3,7 @@ dotenv.config();
 
 import logger from '../logger.js';
 import { InnovationScheduler } from './InnovationScheduler.js';
+import { startSettings, exitOnSettingsFailure } from '../config/bootstrap.js';
 
 /**
  * Scheduler process entry point (npm run start:scheduler). The scheduler
@@ -10,6 +11,9 @@ import { InnovationScheduler } from './InnovationScheduler.js';
  * dependencies.
  */
 async function main() {
+  // Database settings first; a secret that cannot be decrypted stops the process (fail closed).
+  await startSettings('scheduler').catch(exitOnSettingsFailure);
+
   const scheduler = new InnovationScheduler();
 
   const stop = async () => {
