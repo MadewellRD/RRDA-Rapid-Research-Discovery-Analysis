@@ -6,6 +6,7 @@ import { ReportGenerator } from './ReportGenerator.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 import { getPool } from '../database/pool.js';
 import { Pool } from 'pg';
+import type { DeliveryReport } from './delivery.js';
 
 export class AlertOrchestrator {
   private slack: SlackNotifier;
@@ -26,46 +27,67 @@ export class AlertOrchestrator {
    * Process new discovery and send appropriate alerts
    */
   async processDiscovery(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
-    // Store alert in database
-    await this.logAlert('discovery', discovery.id || null, {
-      level: assessment.level,
-      threatScore: assessment.threatScore,
-    });
-
-    // Send alerts based on intelligence level
+    // Send alerts based on intelligence level, then record what each channel did.
+    let delivery: DeliveryReport = {};
     if (assessment.level === 'CRITICAL') {
-      await this.sendCriticalAlert(discovery, assessment);
+      delivery = await this.sendCriticalAlert(discovery, assessment);
     } else if (assessment.level === 'HIGH') {
-      await this.sendHighPriorityAlert(discovery, assessment);
+      delivery = await this.sendHighPriorityAlert(discovery, assessment);
+    }
+
+    await this.logAlert(
+      'discovery',
+      discovery.id || null,
+      { level: assessment.level, threatScore: assessment.threatScore },
+      delivery
+    );
+  }
+
+  /**
+   * G-17: runs one channel and reports what it did. A transport error is caught
+   * and recorded as `failed` so the other channel still runs and the audit row
+   * says what happened. An unconfigured channel reports `skipped`.
+   */
+  private async deliver(
+    report: DeliveryReport,
+    channel: string,
+    send: () => Promise<'sent' | 'skipped'>
+  ): Promise<void> {
+    try {
+      report[channel] = { outcome: await send() };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.error(`❌ ${channel} delivery failed: ${message}`);
+      report[channel] = { outcome: 'failed', error: message.substring(0, 300) };
     }
   }
 
   /**
    * Send critical threat alert (immediate)
    */
-  private async sendCriticalAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
+  private async sendCriticalAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<DeliveryReport> {
     logger.info(`🚨 Sending CRITICAL alert for: ${discovery.title}`);
 
-    // Send to Slack immediately
-    await this.slack.sendCriticalAlert(discovery);
+    const report: DeliveryReport = {};
+    await this.deliver(report, 'slack', () => this.slack.sendCriticalAlert(discovery));
+    await this.deliver(report, 'email', () => this.email.sendCriticalAlert(discovery, assessment));
 
-    // Send email alert
-    await this.email.sendCriticalAlert(discovery, assessment);
-
-    logger.info('✅ Critical alerts sent');
+    logger.info(`Critical alert delivery: ${describeDelivery(report)}`);
+    return report;
   }
 
   /**
    * Send high priority alert
    */
-  private async sendHighPriorityAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
+  private async sendHighPriorityAlert(discovery: Discovery, assessment: IntelligenceLevel): Promise<DeliveryReport> {
     logger.info(`⚠️  Sending HIGH priority alert for: ${discovery.title}`);
 
-    // Send to Slack
-    await this.slack.sendHighPriorityAlert(discovery, assessment);
+    // Email is batched in the daily digest
+    const report: DeliveryReport = {};
+    await this.deliver(report, 'slack', () => this.slack.sendHighPriorityAlert(discovery, assessment));
 
-    // Email is batched in daily digest
-    logger.info('✅ High priority alert sent to Slack');
+    logger.info(`High priority alert delivery: ${describeDelivery(report)}`);
+    return report;
   }
 
   /**
@@ -81,19 +103,20 @@ export class AlertOrchestrator {
       return;
     }
 
-    // Send to Slack
-    await this.slack.sendDailyDigest({
-      totalDiscoveries: stats.totalDiscoveries,
-      critical: stats.critical,
-      high: stats.high,
-      topDiscoveries: stats.discoveries,
-    });
+    const delivery: DeliveryReport = {};
+    await this.deliver(delivery, 'slack', () =>
+      this.slack.sendDailyDigest({
+        totalDiscoveries: stats.totalDiscoveries,
+        critical: stats.critical,
+        high: stats.high,
+        topDiscoveries: stats.discoveries,
+      })
+    );
+    await this.deliver(delivery, 'email', () => this.email.sendDailyDigest(stats));
 
-    // Send email
-    await this.email.sendDailyDigest(stats);
-
-    await this.logAlert('daily_digest', null, stats);
-    logger.info('✅ Daily digest sent');
+    await this.logAlert('daily_digest', null, stats, delivery);
+    logger.info(`Daily digest delivery: ${describeDelivery(delivery)}`);
+    assertSomethingDelivered('Daily digest', delivery);
   }
 
   /**
@@ -104,14 +127,13 @@ export class AlertOrchestrator {
 
     const report = await this.reports.generateWeeklyReport();
 
-    // Send to Slack
-    await this.slack.sendWeeklyReport(report);
+    const delivery: DeliveryReport = {};
+    await this.deliver(delivery, 'slack', () => this.slack.sendWeeklyReport(report));
+    await this.deliver(delivery, 'email', () => this.email.sendWeeklyReport(report));
 
-    // Send email
-    await this.email.sendWeeklyReport(report);
-
-    await this.logAlert('weekly_report', null, report);
-    logger.info('✅ Weekly report sent');
+    await this.logAlert('weekly_report', null, report, delivery);
+    logger.info(`Weekly report delivery: ${describeDelivery(delivery)}`);
+    assertSomethingDelivered('Weekly report', delivery);
   }
 
   /**
@@ -135,21 +157,28 @@ export class AlertOrchestrator {
   }
 
   /**
-   * Log alert to database
+   * Log alert to database. G-17: the row records what each channel did. `channel`
+   * lists only the channels that sent (`slack`, `email`, `slack+email`) or `none`;
+   * `delivered` is true only when at least one channel sent; the per-channel
+   * outcome and any error are in `metadata.delivery`. The recipient is recorded
+   * only when an email was actually sent.
    */
-  private async logAlert(type: string, discoveryId: number | null, data: any): Promise<void> {
+  private async logAlert(type: string, discoveryId: number | null, data: any, delivery: DeliveryReport): Promise<void> {
     try {
+      const sent = Object.entries(delivery)
+        .filter(([, result]) => result.outcome === 'sent')
+        .map(([channel]) => channel);
       await this.pool.query(
         `INSERT INTO alerts (alert_type, discovery_id, channel, recipient, content, delivered, metadata)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           type,
           discoveryId,
-          'slack+email',
-          getSetting('ALERT_EMAIL') || 'alerts@example.com',
+          sent.length > 0 ? sent.join('+') : 'none',
+          sent.includes('email') ? getSetting('ALERT_EMAIL') || null : null,
           JSON.stringify(data).substring(0, 500),
-          true,
-          JSON.stringify(data),
+          sent.length > 0,
+          JSON.stringify({ ...data, delivery }),
         ]
       );
     } catch (error) {
@@ -158,4 +187,25 @@ export class AlertOrchestrator {
   }
 
   // No more close() — pool lifecycle owned by database/pool.ts
+}
+
+/** "slack sent, email skipped" style summary for the log. */
+export function describeDelivery(report: DeliveryReport): string {
+  const parts = Object.entries(report).map(([channel, result]) => `${channel} ${result.outcome}`);
+  return parts.length > 0 ? parts.join(', ') : 'no channel attempted';
+}
+
+/**
+ * A scheduled digest or report that a channel tried and failed to send, with no
+ * other channel succeeding, is an error the scheduler should log. If every
+ * channel is simply unconfigured nothing was attempted: that is a warning, not
+ * a failure, and the alert row says `none`.
+ */
+function assertSomethingDelivered(what: string, report: DeliveryReport): void {
+  const results = Object.values(report);
+  if (results.some((result) => result.outcome === 'sent')) return;
+  if (results.some((result) => result.outcome === 'failed')) {
+    throw new Error(`${what} was not delivered: ${describeDelivery(report)}`);
+  }
+  logger.warn(`${what} was not delivered: no alert channel is configured (${describeDelivery(report)})`);
 }

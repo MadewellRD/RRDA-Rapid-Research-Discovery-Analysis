@@ -22,7 +22,6 @@ export interface WeeklyReport {
   topThreats: Discovery[];
   topOpportunities: Discovery[];
   trends: string[];
-  costSavings: number;
 }
 
 export class ReportGenerator {
@@ -131,11 +130,6 @@ export class ReportGenerator {
 
     const trends = await this.identifyTrends(start, end);
 
-    const costSavings = this.calculateCostSavings(
-      topThreats,
-      topOpportunities
-    );
-
     return {
       weekStart: start,
       weekEnd: end,
@@ -145,7 +139,6 @@ export class ReportGenerator {
       topThreats,
       topOpportunities,
       trends,
-      costSavings,
     };
   }
 
@@ -225,17 +218,6 @@ export class ReportGenerator {
     }
 
     return trends;
-  }
-
-  private calculateCostSavings(
-    _threats: Discovery[],
-    _opportunities: Discovery[]
-  ): number {
-    logger.warn(
-      '[ReportGenerator] calculateCostSavings: no real cost model is configured; ' +
-        'returning 0 instead of the previous hardcoded fake multipliers.'
-    );
-    return 0;
   }
 
   private getWeekStart(date?: Date): Date {
