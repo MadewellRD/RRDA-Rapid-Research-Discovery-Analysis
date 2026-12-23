@@ -55,7 +55,7 @@ RRDA runs three concurrent loops:
 
 **2. Assessment loop** — signals that pass the domain filter are sent to the LLM for scoring. Each discovery receives a threat score (0–10), an opportunity score (0–10), and an intelligence classification: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or `NOISE`. HIGH and CRITICAL GitHub repositories are queued for deep analysis — the system clones the repo, counts lines of code by language, identifies architecture patterns and framework dependencies, and generates a competitive summary.
 
-**3. Innovation loop** — every 20 minutes the Innovation Agent pulls recent high-value discoveries, clusters them by theme using a cheap model, then runs a high-temperature creative synthesis pass using a more capable model. The agent is explicitly instructed to find **gaps** — things that don't exist yet but should — rather than copying what it sees. Proposals are deduplicated using pgvector cosine similarity before storage. Accepted proposals flow into Slack and email alerts.
+**3. Innovation loop** — every 20 minutes the Innovation Agent pulls the CRITICAL, HIGH and MEDIUM discoveries stored since its last cycle (it needs at least 3), clusters them by theme using a cheap model, then runs a high-temperature creative synthesis pass using a more capable model. The agent is explicitly instructed to find **gaps** — things that don't exist yet but should — rather than copying what it sees. Proposals are deduplicated using pgvector cosine similarity before storage. Each new proposal is stored with status `proposed` and announced in Slack when `SLACK_WEBHOOK_URL` is set. Email is not used for proposals, and nothing yet moves a proposal out of `proposed`.
 
 ---
 
@@ -87,11 +87,11 @@ RRDA runs three concurrent loops:
 │                                                        │
 │  ┌──────────────────────────────────────────────┐      │
 │  │  InnovationAgent  (every 20 min)             │      │
-│  │  1. Pull HIGH/CRITICAL discoveries           │      │
+│  │  1. Pull CRITICAL/HIGH/MEDIUM discoveries    │      │
 │  │  2. Cluster by theme (cheap model)           │      │
 │  │  3. Synthesize novel proposal (high-temp)    │      │
 │  │  4. Deduplicate via pgvector cosine sim      │      │
-│  │  5. Store → Slack/email alert                │      │
+│  │  5. Store → Slack notification               │      │
 │  └──────────────────────────────────────────────┘      │
 └────────────────────────────────────────────────────────┘
                           │
@@ -254,7 +254,7 @@ RRDA uses two model slots:
 - **Default model** (`LLM_DEFAULT_MODEL`, default `gpt-4o-mini`) — used for domain scoring, classification, and thematic clustering. High-volume, cost-sensitive.
 - **Creative model** (`LLM_CREATIVE_MODEL`, default `gpt-4o`) — used for the Innovation Agent's synthesis pass. Low-volume, quality-sensitive.
 
-To use a local inference server instead of OpenAI, set `LLM_PROVIDER=bitnet` and point `BITNET_BASE_URL` at any OpenAI-compatible endpoint (BitNet, Ollama, LM Studio, etc.). The embeddings API (`text-embedding-3-small`) still falls back to OpenAI for pgvector duplicate detection if no local embedding endpoint is available — the system degrades gracefully to a capped LLM string comparison if embeddings fail.
+To use a local inference server instead of OpenAI, set `LLM_PROVIDER=bitnet` and point `BITNET_BASE_URL` at any OpenAI-compatible endpoint (BitNet, Ollama, LM Studio, etc.). Embeddings (`text-embedding-3-small`, 1536 dimensions) are requested from the same endpoint as chat. In `bitnet` mode that is your local server, and there is no fallback to OpenAI. If it does not serve that embedding model, the Innovation Agent degrades to a capped LLM string comparison against the 10 most recent proposals.
 
 ### DB-backed runtime config
 
@@ -270,7 +270,7 @@ All endpoints return JSON. Admin endpoints require `x-api-key: <API_KEY>` or `Au
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` | Service health — database and LLM status |
+| `GET` | `/health` | Configuration check: the database answers `SELECT 1`, and the LLM is reported `ready` when `LLM_PROVIDER=bitnet` or `OPENAI_API_KEY` is set. It does not contact the LLM server and says nothing about the scheduler process. |
 | `GET` | `/api/v1/stats` | Counts by intelligence level, active jobs, last discovery timestamp |
 | `GET` | `/api/v1/discoveries` | Paginated discovery list. Query params: `page`, `limit` (max 100), `level`, `source`, `query` (title/description search) |
 | `GET` | `/api/v1/discoveries/:id` | Single discovery with attached deep analysis if available |
@@ -288,6 +288,24 @@ Require `x-api-key` header. Return `401` if the key is wrong, `503` if `API_KEY`
 | `POST` | `/api/v1/admin/scans` | Trigger a manual scan. Body: `{ "source": "github" \| "hackernews" \| "reddit" \| "arxiv" }`. Returns a job ID immediately; scan runs asynchronously. |
 | `GET` | `/api/v1/admin/config` | Read all 27 config keys. Secret values are masked as `••••••••`. Add `?reveal=1` to return plain values (use with care). |
 | `PATCH` | `/api/v1/admin/config` | Update one or more config keys. Body: flat key/value object. Values equal to `••••••••` are skipped. Returns `{ ok, updated[], skipped[] }`. |
+| `PATCH` | `/api/v1/admin/discoveries/:id/archive` | Set a discovery's status to `archived`. One-way and idempotent: archiving an archived discovery returns 200. `404` if the id does not exist. |
+
+### Scanner endpoints
+
+Admin key required. Scanners are configuration rows (see [Scanners](#scanners) below).
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/scanners` | List scanners with schedule, enabled flag and last-run health. |
+| `GET` | `/api/v1/scanners/kinds` | List the scanner kinds that can be created. |
+| `GET` | `/api/v1/scanners/:id` | One scanner. |
+| `POST` | `/api/v1/scanners` | Create a scanner. |
+| `PUT` | `/api/v1/scanners/:id` | Replace a scanner's configuration. |
+| `DELETE` | `/api/v1/scanners/:id` | Delete a scanner. Built-in scanners return `409`: disable them with `PUT { "enabled": false }`. |
+| `POST` | `/api/v1/scanners/test` | Dry-run a configuration without saving it (runs the scan and reports what it found). |
+| `POST` | `/api/v1/scanners/:id/test` | Dry-run a saved scanner and record the result as its health. |
+
+The full request and response shapes are in [`openapi.yaml`](openapi.yaml) and served as Swagger UI at `/api/v1/docs`.
 
 ### Example: trigger a GitHub scan
 

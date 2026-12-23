@@ -1001,3 +1001,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: New env var `LLM_TIMEOUT_SECONDS` (unset, empty, non-numeric or non-positive falls back to 1800; never disables the timeout), applied via the SDK `timeout` option on both providers; documented in `.env.example`. SDK `maxRetries` is deliberately unchanged: with a long timeout a retried timeout can hold a call for up to three timeout periods, so retries remain a follow-up decision. Concurrency is not changed here and stays at one by operating convention.
 - **Reversibility**: Reversible. Revert the PR, or set `LLM_TIMEOUT_SECONDS=600` to restore the previous effective behavior. Note the `openai` provider also moves from the SDK default of 600 s to 1800 s unless overridden.
 - **Owner and review trigger**: PM Desk coordinator. Reopens if the local model or hardware changes (re-measure and adjust the variable), or if a scoring call is seen to hang past the limit in production.
+
+---
+
+## DEC-20261223-015
+
+- **RRDA component and decision statement**: README corrections for four capability gaps where the capability is not worth building now or is already scheduled under a roadmap item: G-15 (embeddings do not fall back to OpenAI in `bitnet` mode), G-22 (`/health` is a configuration check), G-23 (Innovation Agent reads CRITICAL, HIGH and MEDIUM, needs 3 rows, notifies Slack only, proposals stay `proposed`), G-25 (API reference omits the archive endpoint and the `/api/v1/scanners` family).
+- **Tier and tolerance basis**: Tier 1, Normal. Documentation only, no code, contract or behaviour change. Will's stance is that README claims absent from the code are gaps to close in code; these four are corrected because the capability is already owned elsewhere (G-15 by UPG-44, G-22 by UPG-37) or is a description error with no capability to build (G-23, G-25). The capability rows stay open in the register.
+- **Framework basis**: ITIL 4 change enablement (standard change, documentation); PMBOK 7 delivery performance domain (a reader-facing claim must match the code until the code changes).
+- **Ground truth queried**: `src/server/app.ts` (health at :47, archive route at :403), `src/server/scannerRoutes.ts` (route table and status codes), `src/agents/InnovationAgent.ts` (:88, :153, :302 to :308, :410 to :426), `src/llm/client.ts`, `openapi.yaml` on origin/main. As of 2026-12-23.
+- **Action**: README edits only. Every sentence changed was checked against the lines above.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens when UPG-44 (embeddings), UPG-37 (health probes) or the proposal lifecycle (G-04) lands, at which point the matching sentence is rewritten again.
