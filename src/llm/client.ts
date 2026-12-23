@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import { getSetting } from '../config/settings.js';
 
-function getProvider(): string {
+export function getProvider(): string {
   return getSetting('LLM_PROVIDER') || 'openai';
 }
 
