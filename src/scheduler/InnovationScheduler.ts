@@ -361,10 +361,12 @@ export class InnovationScheduler {
    * hackernews_show and arxiv_category rows and re-assessed them every run).
    */
   private async processDiscoveries(scannerId: string, discoveries: Discovery[]): Promise<void> {
-    const relevant = discoveries.filter((d) => isRelevant(d));
-    const filtered = discoveries.length - relevant.length;
-    if (filtered > 0) {
-      logger.info(`[SCAN] [${scannerId}] filtered ${filtered}/${discoveries.length} off-topic, ${relevant.length} relevant`);
+    const relevant: Discovery[] = [];
+    const dropped: Discovery[] = [];
+    for (const d of discoveries) (isRelevant(d) ? relevant : dropped).push(d);
+    if (dropped.length > 0) {
+      logger.info(`[SCAN] [${scannerId}] filtered ${dropped.length}/${discoveries.length} off-topic, ${relevant.length} relevant`);
+      await this.recordFilterDrops(scannerId, dropped);
     }
 
     for (const discovery of relevant) {
@@ -401,6 +403,32 @@ export class InnovationScheduler {
       } catch (err) {
         logger.error(`[SCAN] [${scannerId}] pipeline error "${discovery.title}": ${err instanceof Error ? err.message : String(err)}`);
       }
+    }
+  }
+
+  /**
+   * Record what the keyword filter dropped, one row per distinct item (source
+   * and url), counting repeats. A failure here is logged and never stops the
+   * scan: the filter's behaviour does not depend on being recorded.
+   */
+  private async recordFilterDrops(scannerId: string, dropped: Discovery[]): Promise<void> {
+    const byKey = new Map<string, Discovery>();
+    for (const d of dropped) byKey.set(`${d.source}\u0000${d.url}`, d);
+    const items = [...byKey.values()];
+    try {
+      await this.deps.pool.query(
+        `INSERT INTO scan_filter_drops (source, url_md5, url, title, scanner_id)
+         SELECT x.source, md5(x.url), x.url, left(x.title, 300), $4::text
+         FROM unnest($1::text[], $2::text[], $3::text[]) AS x(source, url, title)
+         ON CONFLICT (source, url_md5) DO UPDATE
+           SET last_dropped_at = NOW(),
+               drop_count = scan_filter_drops.drop_count + 1,
+               title = EXCLUDED.title,
+               scanner_id = EXCLUDED.scanner_id`,
+        [items.map((d) => d.source.slice(0, 100)), items.map((d) => d.url), items.map((d) => d.title ?? ''), scannerId.slice(0, 100)]
+      );
+    } catch (err) {
+      logger.error(`[SCAN] [${scannerId}] could not record ${items.length} filtered items: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

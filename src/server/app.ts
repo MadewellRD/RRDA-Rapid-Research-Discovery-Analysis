@@ -21,6 +21,7 @@ import { SettingsRejectedError, SettingsService } from '../config/SettingsServic
 import { getSetting, SECRET_MASK } from '../config/settings.js';
 import { createConsoleReadRouter, JOB_COLUMNS } from './consoleRoutes.js';
 import { createConsoleAdminRouter } from './consoleAdminRoutes.js';
+import { createEventsRouter } from './eventsRoutes.js';
 import { createProposalAdminRouter, createProposalReadRouter } from './proposalRoutes.js';
 import { DISCOVERY_STATUSES } from '../types/index.js';
 
@@ -522,6 +523,9 @@ export function createApp(appDeps: AppDeps = {}) {
 
   // Console writes (C-10, C-11): behind the admin key and limiter above.
   app.use('/api/v1/admin', createConsoleAdminRouter());
+
+  // Event feed and filter drops (C-15): reads, behind the admin key.
+  app.use('/api/v1/admin', createEventsRouter());
 
   // Proposal lifecycle (C-12): behind the admin key and limiter.
   app.use('/api/v1/admin/proposals', createProposalAdminRouter());

@@ -63,7 +63,7 @@ describe('Briefing', () => {
     expect(screen.getByText(/reddit failed .*Reddit returned HTTP 403/)).toBeInTheDocument();
     expect(screen.getByText('2 stored discoveries have no score.')).toBeInTheDocument();
     expect(screen.getByText(/needs the assessment queue \(UPG-08\)/)).toBeInTheDocument();
-    expect(screen.getByText(/What the Innovation Agent did in each cycle is not recorded yet/)).toBeInTheDocument();
+    expect(screen.getByText(/This server does not record what the Innovation Agent did in each cycle/)).toBeInTheDocument();
     expect(screen.getByText('1 proposal is waiting for a first look and 1 is kept for review.')).toBeInTheDocument();
   });
 
@@ -207,7 +207,29 @@ describe('Briefing', () => {
     const scored = within(rail).getByText('Scored').parentElement!;
     expect(scored).toHaveTextContent('7');
     expect(within(rail).getByText('Critical or high').parentElement).toHaveTextContent('3');
-    expect(within(rail).getByText(/keyword filter dropped, is not counted yet/)).toBeInTheDocument();
+    expect(within(rail).getByText(/not counted on this server yet/)).toBeInTheDocument();
+    expect(within(rail).queryByText('Dropped by the keyword filter')).not.toBeInTheDocument();
+  });
+
+  it('reports what the agent did and the filter dropped when the server records them', async () => {
+    const withStage4 = {
+      ...OVERVIEW,
+      agent: {
+        cycles: 5,
+        byOutcome: { proposed: 1, insufficient_signals: 2, no_concept: 1, duplicate: 0, failed: 1 },
+        lastCycle: { startedAt: iso(0.4), finishedAt: iso(0.3), outcome: 'failed', reason: null, error: 'model unreachable', proposalId: null },
+      },
+      filter: { dropped: 137, bySource: [{ source: 'hackernews', count: 137 }] },
+    };
+    install((url) => (url.pathname === '/api/v1/overview' ? { status: 200, body: withStage4 } : undefined));
+    render(<Briefing apiKey="" onCaption={() => undefined} />);
+    expect(await screen.findByText('The Innovation Agent ran 5 cycles in the last 24 hours: 1 wrote a proposal, 2 had too few signals, 1 found nothing new, 1 failed.')).toBeInTheDocument();
+    expect(screen.getByText(/Its last cycle failed .*model unreachable/)).toBeInTheDocument();
+    expect(screen.queryByText(/does not record what the Innovation Agent did/)).not.toBeInTheDocument();
+    const rail = screen.getByRole('complementary');
+    expect(within(rail).getByText('Dropped by the keyword filter').parentElement).toHaveTextContent('137');
+    expect(within(rail).getByText('The last Innovation Agent cycle failed')).toBeInTheDocument();
+    expect(within(rail).getByText(/How many items the scanners looked at in total is not counted yet/)).toBeInTheDocument();
   });
 
   it('says the briefing could not load, with the reason, when the API is down', async () => {
