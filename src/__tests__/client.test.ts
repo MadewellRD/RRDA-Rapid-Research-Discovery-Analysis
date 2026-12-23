@@ -46,4 +46,37 @@ describe('LLM client factory (src/llm/client.ts)', () => {
     const client = createLLMClient();
     expect(client.baseURL).toBe('http://localhost:8080/v1');
   });
+
+  it('uses a 1800 s request timeout by default for both providers', async () => {
+    delete process.env.LLM_TIMEOUT_SECONDS;
+    const { createLLMClient, getLLMTimeoutMs } = await import('../llm/client.js');
+    expect(getLLMTimeoutMs()).toBe(1_800_000);
+    process.env.LLM_PROVIDER = 'bitnet';
+    expect(createLLMClient().timeout).toBe(1_800_000);
+    process.env.LLM_PROVIDER = 'openai';
+    process.env.OPENAI_API_KEY = 'test';
+    expect(createLLMClient().timeout).toBe(1_800_000);
+  });
+
+  it('LLM_TIMEOUT_SECONDS overrides the timeout', async () => {
+    process.env.LLM_PROVIDER = 'bitnet';
+    process.env.LLM_TIMEOUT_SECONDS = '90';
+    const { createLLMClient } = await import('../llm/client.js');
+    expect(createLLMClient().timeout).toBe(90_000);
+  });
+
+  it('clamps an enormous LLM_TIMEOUT_SECONDS below the setTimeout overflow limit', async () => {
+    process.env.LLM_TIMEOUT_SECONDS = '9999999999';
+    const { getLLMTimeoutMs } = await import('../llm/client.js');
+    expect(getLLMTimeoutMs()).toBe(2_147_483_647);
+  });
+
+  it.each(['', 'abc', '0', '-5', 'NaN'])(
+    'falls back to the default for invalid LLM_TIMEOUT_SECONDS %j',
+    async (v) => {
+      process.env.LLM_TIMEOUT_SECONDS = v;
+      const { getLLMTimeoutMs } = await import('../llm/client.js');
+      expect(getLLMTimeoutMs()).toBe(1_800_000);
+    }
+  );
 });
