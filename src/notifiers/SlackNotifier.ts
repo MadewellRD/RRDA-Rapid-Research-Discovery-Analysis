@@ -2,6 +2,7 @@ import logger from '../logger.js';
 import { getSetting } from '../config/settings.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 import type { DeliveryOutcome } from './delivery.js';
+import type { ChatNotifier } from './ChatNotifier.js';
 
 export interface SlackAlert {
   type: 'critical' | 'high' | 'daily_digest' | 'weekly_report';
@@ -20,7 +21,7 @@ const SEVERITY_INDICATOR: Record<SlackAlert['type'], string> = {
   weekly_report: '🟦',
 };
 
-export class SlackNotifier {
+export class SlackNotifier implements ChatNotifier {
   private webhookUrl: string;
 
   constructor(webhookUrl?: string) {

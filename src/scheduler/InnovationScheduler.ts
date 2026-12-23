@@ -74,7 +74,7 @@ export interface SchedulerDeps {
   registry: ScannerRegistry;
   core: Pick<RDACore, 'assessIntelligence' | 'storeDiscovery'>;
   innovation: { run(): Promise<unknown> };
-  alerts: Pick<AlertOrchestrator, 'sendDailyDigest' | 'sendWeeklyReport'>;
+  alerts: Pick<AlertOrchestrator, 'sendDailyDigest' | 'sendWeeklyReport' | 'processDiscovery'>;
   pool: Pick<Pool, 'query'>;
   schedule: (expression: string, fn: () => void, options: { timezone: string }) => ScheduledTask;
   closePool: () => Promise<void>;
@@ -392,8 +392,16 @@ export class InnovationScheduler {
           throw err;
         }
         this.assessmentFailures.delete(failureKey);
-        await this.deps.core.storeDiscovery(discovery, assessment);
+        const storedId = await this.deps.core.storeDiscovery(discovery, assessment);
         this.stats.totalDiscoveries++;
+
+        // G-02: real-time CRITICAL and HIGH alerts. A delivery problem is
+        // logged and never fails the scan or the item that follows.
+        try {
+          await this.deps.alerts.processDiscovery({ ...discovery, id: storedId }, assessment);
+        } catch (err) {
+          logger.error(`[ALERT] [${scannerId}] alert for "${discovery.title}" failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
 
         if (this.deps.assessDelayMs > 0) {
           await new Promise((r) => setTimeout(r, this.deps.assessDelayMs));

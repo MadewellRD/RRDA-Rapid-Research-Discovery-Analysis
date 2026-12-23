@@ -111,3 +111,7 @@ A future rotation job must: open every `config_overrides.enc` row with the key v
 | The old console's Configuration subtitle still says "applied on next scheduler cycle" | The console rebuild replaces that screen; editing it here would be thrown away | CON-05 and CON-10 |
 | `readBy` is declared, not derived | Which process constructs which reader is a code fact the registry states by hand | The registry invariant test covers that a reader exists, not which process |
 | Master key loss is unrecoverable by design | Secrets are encrypted at rest; there is no escrow | Operator backup of the key, documented in `.env.example` |
+
+## Addendum DEC-20261223-024: alert transport keys
+
+Three keys registered for G-02, all read by the scheduler through `getSetting`: `ALERT_CHAT` (live, enum `slack` or `teams`, default `slack`), `TEAMS_WEBHOOK_URL` (restart, secret, url) and `ALERT_MAX_PER_HOUR` (live, int 1 to 1000, default 10). `SLACK_WEBHOOK_URL` and the SMTP keys are unchanged. Email is independent of `ALERT_CHAT`.
