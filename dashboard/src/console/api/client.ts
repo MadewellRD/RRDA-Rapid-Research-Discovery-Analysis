@@ -63,3 +63,5 @@ export const apiPatch = <T>(path: string, body: unknown, opts: RequestOptions = 
 export function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
+export const apiPut = <T>(path: string, body: unknown, opts: RequestOptions = {}) => request<T>('PUT', path, body ?? {}, opts);
+export const apiPost = <T>(path: string, body: unknown, opts: RequestOptions = {}) => request<T>('POST', path, body ?? {}, opts);

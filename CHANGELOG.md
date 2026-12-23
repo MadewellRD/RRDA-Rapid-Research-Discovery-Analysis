@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Console read API (DEC-20261223-008, stage 1): `GET /api/v1/overview`, `GET /api/v1/discoveries/plate` and `GET /api/v1/jobs/{id}`. Aggregates are computed from live rows; unclassified rows are counted as unscored and never given a level.
 - `GET /api/v1/discoveries` accepts `status`, `sort` (`discovered_at`, `threat`, `opportunity`) and `dir`, with a deterministic `id` tiebreak. Unknown values are a 400. Default order is unchanged.
 - `GET /api/v1/jobs` accepts `source`, `status`, `limit` (1 to 100) and `before`. Default response is unchanged.
+- Console Home: a "What changed" view (last 24 hours against the previous 7 days, per day, computed in the browser from one plate read), drag-to-select on the plate with bulk archive through C-11, review marks with notes through C-10, and a marked-for-review list. Needs the stage 2 API.
 - Contract tests run against a real in-process Postgres (PGlite) with the repository's migrations applied.
 
 ## [2.0.0] - 2026-12-03
