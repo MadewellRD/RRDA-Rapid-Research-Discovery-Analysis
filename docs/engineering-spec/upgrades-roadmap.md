@@ -267,7 +267,7 @@
 - `src/analysis/DeepAnalysisJob.ts`: triggered when discovery exceeds configurable composite_score threshold (default 7.0); also triggerable manually via `POST /api/v1/discoveries/:id/analyze`
 - Job stages: repo clone (if applicable) -> code analysis -> README/docs extraction -> dependency scan -> architecture inference -> report generation
 - Each stage independent, skipped if not applicable to source type
-- Results stored in `deep_analyses` table: `id UUID`, `discovery_id UUID REFERENCES discoveries(id)`, `analysis_type VARCHAR(50)`, `report JSONB`, `tech_stack TEXT[]`, `architecture_notes TEXT`, `strengths TEXT[]`, `weaknesses TEXT[]`, `competitive_relevance TEXT`, `analyzed_at TIMESTAMPTZ DEFAULT NOW()`
+- Results stored in the existing `deep_analyses` table (`id SERIAL`, `discovery_id INT REFERENCES discoveries(id)`, `analyzed_at`, and the columns already there). An additive migration adds `analysis_type VARCHAR(50)`, `report JSONB`, `tech_stack TEXT[]`, `architecture_notes TEXT`, `strengths TEXT[]`, `weaknesses TEXT[]`, `competitive_relevance TEXT`. The table is extended, not recreated, and ids stay integers
 - Job uses creative model for synthesis sections, default model for extraction
 - RepoCloner integration for GitHub discoveries
 
@@ -275,7 +275,7 @@
 **Branch:** `upg/upg-14-deep-analysis-framework`  
 **Sprint:** 5
 
-> **Planning defect found 2026-12-23 (DEC-20261223-009).** The acceptance defines `deep_analyses` with `id UUID` and `discovery_id UUID`. The table already exists with `id SERIAL` and `discovery_id INT REFERENCES discoveries(id)`, and `discoveries.id` is an integer. Use the existing integer types and extend the table with an additive migration; do not recreate it.
+> **Corrected 2026-12-23 (DEC-20261223-010).** The acceptance previously defined `deep_analyses` with `id UUID` and `discovery_id UUID`. The table already exists with integer ids and `discoveries.id` is an integer, so the criterion above now extends the existing table. This removes a wrong instruction; it does not change scope.
 
 
 ---
@@ -313,6 +313,24 @@
 
 ---
 
+### UPG-44: Embedding provider abstraction
+
+**Gaps:** embedding provider hardcoded to OpenAI text-embedding-3-small; no local alternative  
+**Acceptance:**
+- `src/embeddings/EmbeddingProvider.ts` interface: `embed(text)`, `batchEmbed(texts)`, `dimensions`
+- Implementations: `OpenAIEmbeddingProvider` (current, refactored), `LocalEmbeddingProvider` (local OpenAI-compatible endpoint), `NoOpEmbeddingProvider` (returns null when no service available)
+- Provider selected via config; hot-switchable without restart
+- Dimension mismatch handling: if provider changes dimensions, existing vectors flagged for re-embedding
+- pgvector index automatically uses correct dimensions
+
+**Dependencies:** GL-31  
+**Branch:** `upg/upg-44-embedding-abstraction`  
+**Sprint:** 5
+
+> **Moved 2026-12-23 from Sprint 12 to Sprint 5 by Will's ruling (DEC-20261223-010).** UPG-17, UPG-18, UPG-19, UPG-21 and UPG-61 depend on it.
+
+---
+
 ## Sprint 6 -- Cross-source intelligence (week 5, second half)
 
 ### UPG-17: Cross-source correlation engine
@@ -320,21 +338,17 @@
 **Gaps:** discoveries exist as isolated records; no cross-source signal amplification  
 **Acceptance:**
 - `src/analysis/CorrelationEngine.ts`: groups discoveries by embedding similarity (pgvector, threshold 0.80), groups by entity extraction (project names, company names, author names via LLM)
-- `correlation_clusters` table: `id UUID`, `theme VARCHAR(500)`, `discovery_ids UUID[]`, `source_types TEXT[]`, `cross_source_count INTEGER`, `first_seen TIMESTAMPTZ`, `last_seen TIMESTAMPTZ`, `momentum_score NUMERIC(4,2)`
+- `correlation_clusters` table: `id UUID`, `theme VARCHAR(500)`, `discovery_ids INT[]` (discovery ids are integers), `source_types TEXT[]`, `cross_source_count INTEGER`, `first_seen TIMESTAMPTZ`, `last_seen TIMESTAMPTZ`, `momentum_score NUMERIC(4,2)`
+- Additive migration adds a nullable `discoveries.embedding` column with the dimension and provider recorded per row, written through the UPG-44 provider; this item owns the migration (UPG-61 reuses it)
 - Runs after each scan cycle (piggybacks on existing scheduler)
 - Cross-source signals weighted higher in composite scoring (configurable multiplier)
 - API: `GET /api/v1/correlations` with filters for theme, source count, momentum
 
-**Dependencies:** UPG-09, GL-05 (pgvector)  
+**Dependencies:** UPG-09, GL-05 (pgvector), UPG-44  
 **Branch:** `upg/upg-17-correlation-engine`  
 **Sprint:** 6
 
-> **Planning defect found 2026-12-23 (DEC-20261223-009). UPG-17 cannot start until the discovery embedding column and an embedding provider exist.**
-> 1. Discoveries have no embedding column. Only `innovation_proposals.concept_embedding` exists (`schema.sql`, `migrations/`). The acceptance "groups discoveries by embedding similarity" has nothing to read.
-> 2. The only embedding code is hardcoded to OpenAI `text-embedding-3-small` in `InnovationAgent.ts`. The local-first setup has no OpenAI key and its local server serves a chat model only. The provider abstraction is UPG-44, which is scheduled in Sprint 12, six sprints after this item, and this item does not list it as a dependency.
-> 3. `correlation_clusters.discovery_ids UUID[]` cannot hold discovery ids: `discoveries.id` is `SERIAL` (integer). It must be `INT[]`. A `correlations` table with `discovery_ids INT[]` already exists in `schema.sql`; decide whether this table replaces, extends or sits beside it.
-> Required before start: add UPG-44 (or a minimal local embedding provider) and the `discoveries.embedding` migration as dependencies, and fix the id type. Recommended: move UPG-44 ahead of UPG-17. Items that inherit the block: UPG-18, UPG-19, UPG-21 (through UPG-17 or UPG-18) and UPG-61. Re-sequencing is a schedule decision for the PM desk; it is not made here.
-
+> **Resolved 2026-12-23 by Will's ruling (DEC-20261223-010).** UPG-44 moves ahead of this item into Sprint 5 and is now an explicit dependency. `discovery_ids` is `INT[]`. The `discoveries.embedding` migration is now part of this item's acceptance. An unrelated `correlations` table (`discovery_ids INT[]`) already exists in `schema.sql`; reconcile it with `correlation_clusters` (extend or sit beside) at this item's audit gate, before implementation.
 
 ---
 
@@ -348,7 +362,7 @@
 - Dashboard "Trends" card on main view showing top 5 accelerating topics
 - Trend data feeds into Innovation Agent context (UPG-21)
 
-**Dependencies:** UPG-17  
+**Dependencies:** UPG-17, UPG-44  
 **Branch:** `upg/upg-18-momentum-tracking`  
 **Sprint:** 6
 
@@ -365,7 +379,7 @@
 - Dashboard visualization: network graph of competitive landscape (D3.js force layout or similar)
 - Entities linkable to their source discoveries
 
-**Dependencies:** UPG-17  
+**Dependencies:** UPG-17, UPG-44  
 **Branch:** `upg/upg-19-competitive-landscape`  
 **Sprint:** 6
 
@@ -377,6 +391,7 @@
 - Cross-source clusters form correctly when the same project appears on multiple platforms
 - Momentum tracker identifies real accelerating trends from historical data
 - Competitive landscape graph renders in dashboard
+- Embedding provider (UPG-44) selected by config produces vectors for discoveries on a local endpoint with no OpenAI key
 
 ---
 
@@ -406,7 +421,7 @@
 - Proposals reference specific trends they address
 - New "trend-responsive" flag on proposals that directly address an accelerating trend
 
-**Dependencies:** UPG-18, UPG-20  
+**Dependencies:** UPG-18, UPG-20, UPG-44  
 **Branch:** `upg/upg-21-trend-aware-innovation`  
 **Sprint:** 7
 
@@ -806,22 +821,6 @@
 
 ---
 
-### UPG-44: Embedding provider abstraction
-
-**Gaps:** embedding provider hardcoded to OpenAI text-embedding-3-small; no local alternative  
-**Acceptance:**
-- `src/embeddings/EmbeddingProvider.ts` interface: `embed(text)`, `batchEmbed(texts)`, `dimensions`
-- Implementations: `OpenAIEmbeddingProvider` (current, refactored), `LocalEmbeddingProvider` (local OpenAI-compatible endpoint), `NoOpEmbeddingProvider` (returns null when no service available)
-- Provider selected via config; hot-switchable without restart
-- Dimension mismatch handling: if provider changes dimensions, existing vectors flagged for re-embedding
-- pgvector index automatically uses correct dimensions
-
-**Dependencies:** GL-31  
-**Branch:** `upg/upg-44-embedding-abstraction`  
-**Sprint:** 12
-
----
-
 ### UPG-45: Data retention and archival
 
 **Gaps:** no retention policy; data grows unbounded  
@@ -989,12 +988,12 @@ Items with value but lower priority or significant external dependencies. Tracke
 **Rationale:** Position by meaning turns the console map into the one view a list cannot give: nearby marks are about the same thing, clusters are topics that emerge from the data, and a discovery inside a dense cluster is different news from one in empty space. Proposed 2026-12-23 from the console rebuild (DEC-20261223-009). Verified against `schema.sql` and `migrations/` that discoveries have no embedding today: only `innovation_proposals.concept_embedding` exists, so UPG-17's "groups discoveries by embedding similarity" has no column to read. This item is the first consumer that makes the gap visible; it is not a substitute for UPG-17.  
 **Needs, in order:**
 - An embedding model endpoint through the UPG-44 provider abstraction (local OpenAI-compatible endpoint first; the local server in use today serves a chat model only, so a separate embedding model is required)
-- A nullable `discoveries.embedding` column with a dimension and provider recorded per row, plus an index, as an additive migration (UPG-17 needs the same column; whichever item lands first owns the migration)
+- A nullable `discoveries.embedding` column with a dimension and provider recorded per row, plus an index, as an additive migration (UPG-17 owns this migration and lands first)
 - Embed on store, and a backfill job for existing rows that is resumable and rate limited to the local model's speed
 - A deterministic 2D projection step run server-side (PCA or UMAP with a fixed seed), stored with a projection version so marks do not jump between page loads
 - A read API returning projected coordinates per discovery (new public contract, Tier 2 decision package before build)
 - Console: the Home map switches its position encoding to the projection, contours become topic territories labelled from the cluster themes UPG-17 produces
-**Placement:** after Sprint 3 (UPG-08 to UPG-10, scoring) and alongside Sprint 6 (UPG-17, UPG-18), because the same embeddings and clustering feed correlation and trends. Do not start before UPG-44 and the embedding column exist.  
+**Placement:** after Sprint 3 (UPG-08 to UPG-10, scoring) and alongside Sprint 6 (UPG-17, UPG-18), because the same embeddings and clustering feed correlation and trends. UPG-44 now lands in Sprint 5 and UPG-17 adds the embedding column, so both preconditions arrive before Sprint 6 ends.  
 **Dependencies:** UPG-09, UPG-17, UPG-44  
 **Branch:** `upg/upg-61-topic-map`
 
@@ -1046,7 +1045,7 @@ GL-31 (go-live complete)
   |                                                        --> UPG-42 (degradation)
   |-- UPG-40 (LLM cost tracking) [needs UPG-38]
   |-- UPG-43 (local LLM profiles)
-  |-- UPG-44 (embedding abstraction)
+  |-- UPG-44 (embedding abstraction, Sprint 5) --> UPG-17, UPG-18, UPG-19, UPG-21, UPG-61
   |-- UPG-45 (data retention)
   |-- UPG-46 (backup/restore)
 ```
@@ -1059,14 +1058,14 @@ GL-31 (go-live complete)
 | 2 | UPG-04, 06, 07 | Scanner types and dashboard UI | Week 1, second half |
 | 3 | UPG-08, 09, 10 | Assessment queue and scoring schema | Week 3, first half |
 | 4 | UPG-11, 12, 13 | Scoring quality and batch operations | Week 3, second half |
-| 5 | UPG-14, 15, 16 | Deep analysis framework | Week 5, first half |
+| 5 | UPG-14, 15, 16, 44 | Deep analysis framework and embedding provider | Week 5, first half |
 | 6 | UPG-17, 18, 19 | Cross-source intelligence | Week 5, second half |
 | 7 | UPG-20, 21, 22, 23 | Innovation agent and MCP server | Week 7, first half |
 | 8 | UPG-24, 25, 26, 27 | Notifications system | Week 7, second half |
 | 9 | UPG-28, 29, 30, 31 | Dashboard upgrades and search | Week 9, first half |
 | 10 | UPG-32, 33, 34, 35, 36 | Multi-tenancy, auth, and audit | Week 9, second half |
 | 11 | UPG-37, 38, 39, 40, 41 | Observability and reliability | Week 11, first half |
-| 12 | UPG-42, 43, 44, 45, 46, 47, 48 | Local mode, deployment, hardening | Week 11, second half |
+| 12 | UPG-42, 43, 45, 46, 47, 48 | Local mode, deployment, hardening | Week 11, second half |
 | Backlog | UPG-49 through UPG-61 | Deferred items | Not scheduled |
 
 **Total scheduled items:** 48  

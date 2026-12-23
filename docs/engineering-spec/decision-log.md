@@ -1016,3 +1016,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Reversibility**: Reversible. Revert the PR; UPG-61 can be removed or rescheduled.
 - **Owner and review trigger**: PM Desk console thread. Reopens when Sprint 3 scoring lands (revisit UPG-61 placement), or if a decision to add engagement to the plate payload is requested.
 
+
+---
+
+## DEC-20261223-010
+
+- **RRDA component and decision statement**: Upgrades roadmap sequencing. Move UPG-44 (embedding provider abstraction) from Sprint 12 to Sprint 5, ahead of UPG-17, and make it an explicit dependency of UPG-17, UPG-18, UPG-19 and UPG-21 (UPG-61 already lists it). Supersedes the "re-sequencing left to the PM desk" line in DEC-20261223-009, which stays as written.
+- **Tier and tolerance basis**: Tier 2, Exception. A schedule shift across sprints with no declared tolerance band defaults to Tier 2. The decision is Will's, not a recommendation and not a PM ratification: his words were "move it", in answer to the recommendation to move UPG-44 ahead of UPG-17.
+- **Framework basis**: PRINCE2 manage by exception (owner decision on a stage-plan change); Scrum Guide (backlog ordering by dependency); PMBOK 7 Planning domain.
+- **Ground truth queried**: `src/database/schema.sql`, `migrations/` and `InnovationAgent.ts` on 2026-12-23 (see DEC-20261223-009): `discoveries` has no embedding column, embedding code is hardcoded to OpenAI, `deep_analyses` already exists with integer ids, a `correlations` table with `INT[]` already exists.
+- **Action**: In `upgrades-roadmap.md`: UPG-44 moved to Sprint 5 (Sprint 5 now holds UPG-14, 15, 16, 44; Sprint 12 now holds UPG-42, 43, 45, 46, 47, 48). UPG-17, 18, 19 and 21 list UPG-44 as a dependency. The Sprint 5-6 gate gains one line proving the provider works on a local endpoint. Displaced: no item was pushed out. Sprint 5 gains one item inside its half-week, so that sprint carries the schedule risk and Sprint 12 gains one item of slack; no tolerance band exists to measure it against. UPG-17 now owns the additive `discoveries.embedding` migration (previously unowned) and UPG-61 reuses it. Two acceptance criteria that contradicted the schema were corrected as removals of wrong instructions, not scope changes: UPG-17 `correlation_clusters.discovery_ids` is `INT[]` (was `UUID[]`), and UPG-14 extends the existing `deep_analyses` table with integer ids (was a UUID redefinition). Open for UPG-17's audit gate: reconcile `correlation_clusters` with the existing `correlations` table. Tracker rows updated to match.
+- **Reversibility**: Reversible. Edit the roadmap; no code or schema has changed.
+- **Owner and review trigger**: Will. Reopens if Sprint 5 slips by more than its declared half-week, or if the embedding model chosen for the local server changes dimensions.
