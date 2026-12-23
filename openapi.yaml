@@ -97,6 +97,10 @@ paths:
           in: query
           description: Filter by intelligence_level (case-insensitive, matched uppercase).
           schema: { type: string, example: "CRITICAL" }
+        - name: mark
+          in: query
+          description: "Only \"review\" is accepted. Returns discoveries the operator marked for review (C-10)."
+          schema: { type: string, enum: [review] }
         - name: source
           in: query
           description: Filter by source name (github, hackernews, reddit, arxiv).
@@ -472,6 +476,125 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/discoveries/{id}/mark:
+    put:
+      tags: [Admin]
+      summary: Set or clear the review mark on a discovery
+      description: >
+        C-10. Idempotent: repeating the same state and note returns changed=false
+        and writes nothing. A change appends one row to the append-only
+        discovery_events table in the same transaction. Clearing stores state
+        "none" and keeps the history. Archived discoveries cannot be marked (409).
+        Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [state]
+              properties:
+                state: { type: string, enum: [review, none] }
+                note: { type: string, nullable: true, maxLength: 500 }
+      responses:
+        "200":
+          description: Mark state after the call
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [discoveryId, state, note, updatedAt, changed]
+                properties:
+                  discoveryId: { type: integer }
+                  state: { type: string, enum: [review, none] }
+                  note: { type: string, nullable: true }
+                  updatedAt: { type: string, format: date-time, nullable: true }
+                  changed: { type: boolean }
+        "400":
+          description: Invalid id or body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or wrong API key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Discovery not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Discovery is archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Admin endpoints disabled (API_KEY not configured)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/discoveries/archive:
+    post:
+      tags: [Admin]
+      summary: Archive many discoveries at once
+      description: >
+        C-11. Up to 200 ids in one transaction. Archiving is terminal and
+        one-way. Idempotent: ids already archived or missing are reported, not
+        errors. One archive event is appended per discovery changed.
+        Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Result per id
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [archived, alreadyArchived, notFound]
+                properties:
+                  archived: { type: array, items: { type: integer } }
+                  alreadyArchived: { type: array, items: { type: integer } }
+                  notFound: { type: array, items: { type: integer } }
+        "400":
+          description: Invalid body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or wrong API key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "503":
+          description: Admin endpoints disabled (API_KEY not configured)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   /api/v1/admin/discoveries/{id}/archive:
     patch:
       tags: [Admin]
@@ -515,10 +638,13 @@ paths:
   /api/v1/admin/config:
     get:
       tags: [Admin]
-      summary: Read all config keys
+      summary: Read settings (deprecated)
+      deprecated: true
       description: >
-        Returns every config row. Secret values are masked as •••••••• unless
-        ?reveal=1 is passed. Admin endpoint: requires ApiKeyAuth.
+        Deprecated, use GET /api/v1/admin/settings. Compatibility projection of
+        the settings registry: registry keys only, value is what the API
+        process is running, secrets are masked as •••••••• and never revealed.
+        Admin endpoint: requires ApiKeyAuth.
       security:
         - ApiKeyAuth: []
       parameters:
@@ -541,11 +667,14 @@ paths:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
     patch:
       tags: [Admin]
-      summary: Update config keys
+      summary: Update settings (deprecated)
+      deprecated: true
       description: >
-        Body is a flat { "KEY": "value" } object. Values equal to •••••••• are
-        skipped (treated as an unchanged masked secret). Admin endpoint:
-        requires ApiKeyAuth.
+        Deprecated, use PATCH /api/v1/admin/settings. Body is a flat
+        { "KEY": "value" } object. Values equal to •••••••• or to what is
+        already shown are skipped. Any other key must be a writable registry
+        key with a valid value, otherwise the whole request is rejected with
+        422 and nothing is written. Admin endpoint: requires ApiKeyAuth.
       security:
         - ApiKeyAuth: []
       requestBody:
@@ -572,6 +701,108 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: A key is unknown, environment-only or invalid; nothing was written
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsRejected" }
+  /api/v1/admin/settings:
+    get:
+      tags: [Admin]
+      summary: Effective settings
+      description: >
+        DEC-20261223-007. Every registered setting with where its value comes
+        from (database, environment or default), whether and how it can be
+        changed, when a change takes effect, and what each process (api,
+        scheduler) is actually running. Secrets are never returned: only
+        isSet and updatedAt. Contract: docs/engineering-spec/settings-contract.md.
+        Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsView" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    patch:
+      tags: [Admin]
+      summary: Change settings
+      description: >
+        Body is a flat { "KEY": "value" | null } object. A string stores the
+        value in the database (secrets are encrypted with AES-256-GCM before
+        they are stored and are write-only). null removes the database value
+        so the key falls back to the environment, then the default. The
+        request is all-or-nothing: if any key is unknown, environment-only or
+        invalid, or a secret is written with no SETTINGS_MASTER_KEY configured,
+        it returns 422 with a typed error per key and writes nothing. Admin
+        endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: { type: string, nullable: true }
+              example: { "SMTP_HOST": "smtp.internal", "ALERT_EMAIL": null }
+      responses:
+        "200":
+          description: Applied; includes the new state of every key in the request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsPatchResult" }
+        "400":
+          description: Body must be a flat key/value object
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: A key is unknown, environment-only or invalid; nothing was written
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsRejected" }
+  /api/v1/admin/settings/history:
+    get:
+      tags: [Admin]
+      summary: Settings change history
+      description: >
+        Append-only audit of settings changes, newest first. Secret changes
+        are recorded as set or reset with no values. Admin endpoint: requires
+        ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: key
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SettingsHistoryEntry" }
         "401":
           description: Unauthorized
           content:
@@ -935,6 +1166,24 @@ components:
         - $ref: "#/components/schemas/DiscoverySummary"
         - type: object
           properties:
+            reasoning:
+              type: string
+              nullable: true
+              description: The model's stated reason for the score. Null for rows scored before this field was stored.
+            recommended_action:
+              type: string
+              nullable: true
+            should_analyze_deep:
+              type: boolean
+              nullable: true
+              description: The model's recommendation that this discovery gets a deep analysis.
+            assessed_model:
+              type: string
+              nullable: true
+            assessed_at:
+              type: string
+              format: date-time
+              nullable: true
             deepAnalysis:
               nullable: true
               $ref: "#/components/schemas/DeepAnalysisSummary"
@@ -1012,6 +1261,7 @@ components:
           properties:
             discoveries: { type: integer }
             unscored: { type: integer, description: Rows with no intelligence_level. }
+            markedForReview: { type: integer, description: Non-archived discoveries with an active review mark (C-10). }
         window:
           type: object
           properties:
@@ -1053,6 +1303,112 @@ components:
         discoveredCount: { type: integer, nullable: true }
         storedCount: { type: integer, nullable: true }
         error: { type: string, nullable: true }
+    SettingEffective:
+      type: object
+      description: What the API process is running for this key now. Per-process truth is in runtime.
+      properties:
+        value: { type: string, nullable: true, description: "Null for secrets." }
+        isSet: { type: boolean }
+        source: { type: string, enum: [database, environment, default, unset] }
+        updatedAt: { type: string, format: date-time, nullable: true, description: "updatedAt of the database row this process applied." }
+    SettingRuntime:
+      type: object
+      properties:
+        value: { type: string, nullable: true }
+        set: { type: boolean }
+        source: { type: string, enum: [database, environment, default, unset] }
+        appliedUpdatedAt: { type: string, format: date-time, nullable: true }
+        pendingRestart: { type: boolean, description: "The database holds a different value than this process applied." }
+        reportedAt: { type: string, format: date-time }
+    EffectiveSetting:
+      type: object
+      properties:
+        key: { type: string }
+        group: { type: string }
+        label: { type: string }
+        description: { type: string, description: Help text. }
+        readBy: { type: array, items: { type: string, enum: [api, scheduler] } }
+        type: { type: string, enum: [string, int, bool, url, email, enum] }
+        options: { type: array, items: { type: string } }
+        min: { type: integer }
+        max: { type: integer }
+        secret: { type: boolean }
+        apply: { type: string, enum: [live, restart, env-only] }
+        writable: { type: boolean }
+        readOnlyReason: { type: string, nullable: true }
+        controlledBy: { type: string, enum: [database, environment] }
+        default: { type: string, nullable: true }
+        effective: { $ref: "#/components/schemas/SettingEffective" }
+        stored:
+          type: object
+          nullable: true
+          properties:
+            value: { type: string, description: "Absent for secrets." }
+            updatedAt: { type: string, format: date-time }
+        runtime:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/SettingRuntime" }
+    SettingsView:
+      type: object
+      properties:
+        generatedAt: { type: string, format: date-time }
+        encryption:
+          type: object
+          properties:
+            configured: { type: boolean }
+            activeKeyVersion: { type: integer, nullable: true }
+            keyVersionsInUse: { type: array, items: { type: integer } }
+        processes:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              startedAt: { type: string, format: date-time }
+              reportedAt: { type: string, format: date-time }
+        settings:
+          type: array
+          items: { $ref: "#/components/schemas/EffectiveSetting" }
+    SettingsPatchResult:
+      type: object
+      properties:
+        ok: { type: boolean, example: true }
+        changed:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              apply: { type: string, enum: [live, restart] }
+              secret: { type: boolean }
+        unchanged: { type: array, items: { type: string } }
+        settings:
+          type: array
+          description: New state of every key in the request, in request order.
+          items: { $ref: "#/components/schemas/EffectiveSetting" }
+    SettingError:
+      type: object
+      properties:
+        key: { type: string }
+        code: { type: string, enum: [unknown_key, env_only, invalid_value, master_key_missing] }
+        message: { type: string }
+    SettingsRejected:
+      type: object
+      properties:
+        error: { type: string }
+        errors:
+          type: array
+          items: { $ref: "#/components/schemas/SettingError" }
+    SettingsHistoryEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        key: { type: string }
+        action: { type: string, enum: [set, reset] }
+        secret: { type: boolean }
+        oldValue: { type: string, nullable: true }
+        newValue: { type: string, nullable: true }
+        changedAt: { type: string, format: date-time }
+        actor: { type: string }
     ConfigEntry:
       type: object
       properties:

@@ -1,4 +1,5 @@
 import logger from '../logger.js';
+import { getSetting } from '../config/settings.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 
 export interface SlackAlert {
@@ -22,7 +23,7 @@ export class SlackNotifier {
   private webhookUrl: string;
 
   constructor(webhookUrl?: string) {
-    this.webhookUrl = webhookUrl || process.env.SLACK_WEBHOOK_URL || '';
+    this.webhookUrl = webhookUrl || getSetting('SLACK_WEBHOOK_URL') || '';
 
     if (!this.webhookUrl) {
       logger.warn('⚠️  Slack webhook URL not configured');
