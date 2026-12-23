@@ -74,6 +74,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
 
   // Bootstrap and security controls: environment only, shown so they are visibly not editable
   { key: 'SETTINGS_MASTER_KEY', label: 'Master encryption key', readBy: ['api', 'scheduler'], group: 'Security', description: 'Master key that encrypts secret settings at rest. Cannot live in the database it protects.', type: 'string', apply: 'env-only', secret: true },
+  { key: 'INNOVATION_CYCLE_MINUTES', label: 'Innovation cycle (minutes)', readBy: ['scheduler'], group: 'Scheduling', description: 'How often the Innovation Agent runs. A change is applied by the running scheduler within one config poll interval, with no restart.', type: 'enum', options: ['5', '10', '15', '20', '30', '60', '120', '180', '360', '720', '1440'], apply: 'live', secret: false, default: '20' },
   { key: 'ENABLE_SCHEDULER', label: 'Scheduler enabled', readBy: ['scheduler'], group: 'Scheduling', description: 'When false the scheduler process exits at start without scheduling scans. Read before settings load, so it is environment only.', type: 'bool', apply: 'env-only', secret: false, default: 'true' },
   { key: 'API_KEY', label: 'Admin API key', readBy: ['api'], group: 'Security', description: 'Admin API key for the console and admin endpoints.', type: 'string', apply: 'env-only', secret: true },
   // API

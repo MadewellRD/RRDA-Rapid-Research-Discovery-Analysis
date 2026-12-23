@@ -439,3 +439,64 @@ describe('InnovationScheduler dynamic scheduling and hot reload (UPG-05)', () =>
     expect(h.scheduler.scheduledScannerIds()).toEqual([]);
   });
 });
+
+describe('Innovation interval is a live setting (G-03)', () => {
+  async function started() {
+    vi.useFakeTimers();
+    const h = harness([]);
+    await h.scheduler.start({ runInitial: false });
+    return h;
+  }
+
+  it('uses 20 minutes when INNOVATION_CYCLE_MINUTES is unset and honours a configured value at start', async () => {
+    const unset = await started();
+    expect(unset.tasks[0].expression).toBe('*/20 * * * *');
+    await unset.scheduler.shutdown();
+
+    vi.stubEnv('INNOVATION_CYCLE_MINUTES', '30');
+    const set = await started();
+    expect(set.tasks[0].expression).toBe('*/30 * * * *');
+    await set.scheduler.shutdown();
+  });
+
+  it('replaces the cron task within one poll interval when the setting changes, with no restart', async () => {
+    const h = await started();
+    expect(liveTasks(h.tasks).map((t) => t.expression)[0]).toBe('*/20 * * * *');
+
+    vi.stubEnv('INNOVATION_CYCLE_MINUTES', '120');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.tasks[0].stop).toHaveBeenCalledTimes(1);
+    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['0 8 * * *', '0 9 * * 1', '0 */2 * * *']);
+
+    // unchanged setting: no churn
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(h.tasks).toHaveLength(4);
+    await h.scheduler.shutdown();
+  });
+
+  it('falls back to 20 minutes for a value that would not mean what it says', async () => {
+    vi.stubEnv('INNOVATION_CYCLE_MINUTES', '45');
+    const h = await started();
+    expect(h.tasks[0].expression).toBe('*/20 * * * *');
+    await h.scheduler.shutdown();
+  });
+
+  it('stops watching the setting at shutdown', async () => {
+    const h = await started();
+    await h.scheduler.shutdown();
+    vi.stubEnv('INNOVATION_CYCLE_MINUTES', '60');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(h.tasks).toHaveLength(3);
+  });
+
+  it('cron expressions are exact for every offered interval', async () => {
+    const { innovationCronExpression } = await import('../scheduler/InnovationScheduler.js');
+    const { getDefinition } = await import('../config/registry.js');
+    const expected: Record<string, string> = {
+      '5': '*/5 * * * *', '10': '*/10 * * * *', '15': '*/15 * * * *', '20': '*/20 * * * *', '30': '*/30 * * * *',
+      '60': '0 */1 * * *', '120': '0 */2 * * *', '180': '0 */3 * * *', '360': '0 */6 * * *', '720': '0 */12 * * *', '1440': '0 0 * * *',
+    };
+    expect([...(getDefinition('INNOVATION_CYCLE_MINUTES')?.options ?? [])]).toEqual(Object.keys(expected));
+    for (const [minutes, cron] of Object.entries(expected)) expect(innovationCronExpression(Number(minutes))).toBe(cron);
+  });
+});
