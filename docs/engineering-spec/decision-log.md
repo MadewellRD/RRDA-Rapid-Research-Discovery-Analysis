@@ -1156,3 +1156,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: New `src/core/assessmentSchema.ts` (`parseAssessment`, `AssessmentValidationError`). `assessIntelligence` makes the first call, validates, and on failure makes one repair call at temperature 0 that includes the previous reply and the exact issues; a second failure throws. LLM transport errors are not retried here. `InnovationScheduler` keeps an in-memory backoff per source and URL (15 minutes, doubling, capped at 24 hours, cleared on success) so an item the model cannot answer is not re-sent on every scan. Not changed: the backoff is not persisted, so a restart costs at most one extra attempt per failing item; a persisted failure marker is a follow-up if that proves costly.
 - **Reversibility**: Reversible. Revert the PR; no schema or API change.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens if UPG-09 changes the scoring schema (the validator must follow it), or if live scoring on the local model shows the repair call firing on a large share of items.
+
+---
+
+## DEC-20261223-016
+
+- **RRDA component and decision statement**: Capability gap G-13. The Hacker News and Reddit scanners collect points and comment counts, the `discoveries` table has `upvotes` and `comments` columns, the API returns them, and `RDACore.storeDiscovery` never wrote them, so every stored value was 0 and the Slack and email "Stars/Upvotes" figure was wrong for those sources. `storeDiscovery` now writes both and refreshes them on re-scan.
+- **Tier and tolerance basis**: Tier 1, Normal. No schema change (columns already exist), no contract change (fields already in the response). Will ruled G-13 "Open - Needs Code" on 2026-12-23.
+- **Framework basis**: ITIL 4 change enablement (standard change); DevOps/SRE change management (single-statement change, rollback by revert). PMBOK 7 delivery performance domain: a documented capability that existing data fields already advertise.
+- **Ground truth queried**: `RDACore.storeDiscovery` INSERT (columns omitted), scanner output in `HackerNewsScanner.ts` and `RedditScanner.ts` (both set `upvotes` and `comments`), `schema.sql` columns, `app.ts` discovery list SELECT. Vitest `RDACore.test.ts` 11 pass, `tsc` clean. As of 2026-12-23.
+- **Action**: INSERT gains `upvotes` and `comments`; ON CONFLICT refreshes them; values are whole numbers, missing or non-finite becomes 0, a negative Reddit score is kept. Rows stored before this change keep 0: the original counts cannot be recovered, they refresh on the next re-scan of the same item. Not changed: GitHub rows (no upvotes), the dashboard display.
+- **Reversibility**: Reversible. Revert the PR; stored counts are harmless data.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens if a scanner starts reporting a counter under another name.
