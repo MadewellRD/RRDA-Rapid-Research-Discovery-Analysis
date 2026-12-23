@@ -16,6 +16,8 @@ import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
 import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { Discovery } from '../types/index.js';
 import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
+import { createConsoleReadRouter, JOB_COLUMNS } from './consoleRoutes.js';
+import { DISCOVERY_STATUSES } from '../types/index.js';
 
 dotenv.config();
 
@@ -224,6 +226,10 @@ export function createApp(appDeps: AppDeps = {}) {
     });
   });
 
+  // Console aggregate reads (C-01 to C-04). Mounted before /discoveries/:id so
+  // the literal /discoveries/plate path is not captured by the id route.
+  app.use('/api/v1', createConsoleReadRouter());
+
   app.get('/api/v1/discoveries', async (req: Request, res: Response) => {
     const pool = getPool();
     const page = Math.max(1, toInt(req.query.page as string, 1));
@@ -244,6 +250,32 @@ export function createApp(appDeps: AppDeps = {}) {
       params.push(`%${String(req.query.query)}%`);
       where.push(`(title ILIKE $${params.length} OR COALESCE(description, '') ILIKE $${params.length})`);
     }
+    if (req.query.status !== undefined) {
+      const status = String(req.query.status);
+      if (!(DISCOVERY_STATUSES as readonly string[]).includes(status)) {
+        res.status(400).json({ error: `status must be one of: ${DISCOVERY_STATUSES.join(', ')}` });
+        return;
+      }
+      params.push(status);
+      where.push(`status = $${params.length}`);
+    }
+
+    const sortColumns: Record<string, string> = {
+      discovered_at: 'discovered_at',
+      threat: 'threat_score',
+      opportunity: 'opportunity_score',
+    };
+    const sortKey = req.query.sort === undefined ? 'discovered_at' : String(req.query.sort);
+    if (!(sortKey in sortColumns)) {
+      res.status(400).json({ error: 'sort must be one of: discovered_at, threat, opportunity' });
+      return;
+    }
+    const dirKey = req.query.dir === undefined ? 'desc' : String(req.query.dir).toLowerCase();
+    if (dirKey !== 'asc' && dirKey !== 'desc') {
+      res.status(400).json({ error: 'dir must be asc or desc' });
+      return;
+    }
+    const orderBy = `${sortColumns[sortKey]} ${dirKey.toUpperCase()}, id DESC`;
 
     const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const countResult = await pool.query(`SELECT COUNT(*)::int AS count FROM discoveries ${whereClause}`, params);
@@ -254,7 +286,7 @@ export function createApp(appDeps: AppDeps = {}) {
               discovered_at, intelligence_level, threat_score, opportunity_score, status
        FROM discoveries
        ${whereClause}
-       ORDER BY discovered_at DESC
+       ORDER BY ${orderBy}
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
     );
@@ -328,14 +360,37 @@ export function createApp(appDeps: AppDeps = {}) {
     res.json(result.rows);
   });
 
-  app.get('/api/v1/jobs', async (_req: Request, res: Response) => {
+  app.get('/api/v1/jobs', async (req: Request, res: Response) => {
     const pool = getPool();
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+    if (req.query.source !== undefined) {
+      params.push(String(req.query.source));
+      where.push(`source = $${params.length}`);
+    }
+    if (req.query.status !== undefined) {
+      params.push(String(req.query.status));
+      where.push(`status = $${params.length}`);
+    }
+    if (req.query.before !== undefined) {
+      const before = new Date(String(req.query.before));
+      if (Number.isNaN(before.getTime())) {
+        res.status(400).json({ error: 'before must be an ISO 8601 timestamp' });
+        return;
+      }
+      params.push(before.toISOString());
+      where.push(`started_at < $${params.length}::timestamptz`);
+    }
+    const limit = Math.min(100, Math.max(1, toInt(req.query.limit as string, 20)));
+    params.push(limit);
+    const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const result = await pool.query(
-      `SELECT id, source, status, started_at AS "startedAt", completed_at AS "completedAt",
-              discovered_count AS "discoveredCount", stored_count AS "storedCount", error
+      `SELECT ${JOB_COLUMNS}
        FROM scan_jobs
-       ORDER BY started_at DESC
-       LIMIT 20`
+       ${whereClause}
+       ORDER BY started_at DESC, id DESC
+       LIMIT $${params.length}`,
+      params
     );
     res.json(result.rows);
   });
