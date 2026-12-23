@@ -709,6 +709,24 @@ components:
         - $ref: "#/components/schemas/DiscoverySummary"
         - type: object
           properties:
+            reasoning:
+              type: string
+              nullable: true
+              description: The model's stated reason for the score. Null for rows scored before this field was stored.
+            recommended_action:
+              type: string
+              nullable: true
+            should_analyze_deep:
+              type: boolean
+              nullable: true
+              description: The model's recommendation that this discovery gets a deep analysis.
+            assessed_model:
+              type: string
+              nullable: true
+            assessed_at:
+              type: string
+              format: date-time
+              nullable: true
             deepAnalysis:
               nullable: true
               $ref: "#/components/schemas/DeepAnalysisSummary"

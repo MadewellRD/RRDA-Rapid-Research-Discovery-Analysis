@@ -32,7 +32,11 @@ export interface Discovery {
   threat_score?: number;
   opportunity_score?: number;
   summary?: string;
+  reasoning?: string;
   recommended_action?: string;
+  should_analyze_deep?: boolean;
+  assessed_model?: string;
+  assessed_at?: Date;
 }
 
 export interface IntelligenceLevel {
@@ -41,6 +45,8 @@ export interface IntelligenceLevel {
   opportunityScore: number;
   reasoning: string;
   recommendedAction: string;
+  /** The model's recommendation that this discovery gets a deep analysis. Optional: older or smaller models may omit it. */
+  shouldAnalyzeDeep?: boolean;
 }
 
 export interface ScanResult {
