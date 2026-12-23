@@ -40,6 +40,20 @@ export interface GitHubScanConfig {
   };
 }
 
+/**
+ * Builds the message for a scanner with no usable account, naming the variable
+ * that is actually missing. A username set without its token is called out,
+ * since that is the likeliest misconfiguration.
+ */
+export function describeMissingCredentials(slots: Array<{ n: number; token: string; username: string }>): string {
+  const orphaned = slots.filter((slot) => !slot.token && slot.username);
+  if (orphaned.length > 0) {
+    const detail = orphaned.map((slot) => `GITHUB_USERNAME_${slot.n} is set but GITHUB_TOKEN_${slot.n} is empty`).join('; ');
+    return `no GitHub token configured (${detail}). Set GITHUB_TOKEN_1 to enable GitHub scanning.`;
+  }
+  return 'no GitHub token configured. Set GITHUB_TOKEN_1 to enable GitHub scanning (GITHUB_USERNAME_1 is an optional label).';
+}
+
 export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
   readonly type: ScannerType = 'api';
   private octokit: Octokit;
@@ -47,27 +61,27 @@ export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
   private accounts: Array<{ token: string; username: string }>;
   /** False when no GitHub tokens are configured (GL-08 graceful degradation). */
   private hasCredentials: boolean;
+  /** Names the environment variable that is actually missing. */
+  private missingCredentialsMessage: string;
 
   constructor(record: ScannerConfigRecord = githubDefaultRecord) {
     super(record, githubConfigSchema);
-    // Multi-account support for rate limit distribution
-    this.accounts = [
-      {
-        token: process.env.GITHUB_TOKEN_1!,
-        username: process.env.GITHUB_USERNAME_1!,
-      },
-      {
-        token: process.env.GITHUB_TOKEN_2!,
-        username: process.env.GITHUB_USERNAME_2!,
-      },
-    ].filter(account => account.token && account.username);
+    // Multi-account support for rate limit distribution. Only the token
+    // authenticates; the username is a label for rotation log lines, so an
+    // account is usable whenever its token is set (DEF-20261222-002).
+    const slots = [1, 2].map((n) => ({
+      n,
+      token: (process.env[`GITHUB_TOKEN_${n}`] ?? '').trim(),
+      username: (process.env[`GITHUB_USERNAME_${n}`] ?? '').trim(),
+    }));
+    this.accounts = slots
+      .filter((slot) => slot.token)
+      .map((slot) => ({ token: slot.token, username: slot.username || `account ${slot.n}` }));
+    this.missingCredentialsMessage = describeMissingCredentials(slots);
 
     if (this.accounts.length === 0) {
       this.hasCredentials = false;
-      logger.warn(
-        '⚠️  GitHubScanner disabled: no GitHub tokens configured. ' +
-        'Set GITHUB_TOKEN_1 (and GITHUB_USERNAME_1) in your environment to enable GitHub scanning.'
-      );
+      logger.warn(`⚠️  GitHubScanner disabled: ${this.missingCredentialsMessage}`);
       // Unauthenticated client, never called while disabled; keeps the field typed.
       this.octokit = new Octokit({});
       return;
@@ -100,7 +114,7 @@ export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
   async healthCheck(): Promise<HealthStatus> {
     return probeHealth(async () => {
       if (!this.hasCredentials) {
-        throw new Error('No GitHub tokens configured (set GITHUB_TOKEN_1 and GITHUB_USERNAME_1)');
+        throw new Error(this.missingCredentialsMessage);
       }
       const rate = await this.checkRateLimit();
       if (rate.remaining <= 0) {
@@ -151,7 +165,7 @@ export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
    */
   async scanTrending(config: GitHubScanConfig['trending'] = {}): Promise<Discovery[]> {
     if (!this.hasCredentials) {
-      logger.warn('⚠️  GitHubScanner.scanTrending skipped: no GitHub tokens configured.');
+      logger.warn(`⚠️  GitHubScanner.scanTrending skipped: ${this.missingCredentialsMessage}`);
       return [];
     }
 
@@ -230,7 +244,7 @@ export class GitHubScanner extends BaseScannerPlugin<GitHubPluginConfig> {
    */
   async searchByKeywords(keywords: string[], minStars: number = 10): Promise<Discovery[]> {
     if (!this.hasCredentials) {
-      logger.warn('⚠️  GitHubScanner.searchByKeywords skipped: no GitHub tokens configured.');
+      logger.warn(`⚠️  GitHubScanner.searchByKeywords skipped: ${this.missingCredentialsMessage}`);
       return [];
     }
 

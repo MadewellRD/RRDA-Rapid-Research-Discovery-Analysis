@@ -982,6 +982,18 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 ---
 
+## DEC-20261223-004
+
+- **RRDA component and decision statement**: DEF-20261222-002. `GitHubScanner` accounts are built from `GITHUB_TOKEN_n` alone; `GITHUB_USERNAME_n` becomes an optional log label (falls back to `account n`). The disabled-scanner warning, the health check message and the skip warnings now name the variable that is actually missing, and call out a username set without its token.
+- **Tier and tolerance basis**: Tier 1, Normal. One file of runtime behavior plus tests. Relaxes a requirement (strictly more configurations work), no public API contract, license or external-source surface touched. Reversible.
+- **Framework basis**: ITIL 4 change enablement (normal change, standard review); DevOps/SRE change management (fix the false signal at its source, rollback-first: revert the PR).
+- **Ground truth queried**: DEF-20261222-002 evidence from the devbox (token 40 characters present, username empty, scanner reported "no GitHub tokens configured"; username-only change flipped it to healthy with 4985/5000 requests remaining and a 30-repository trending scan). `src/scanners/GitHubScanner.ts` on main ce41e8e: the username is read only for the rotation log line, never for authentication. As of 2026-12-23.
+- **Action**: Branch `fix/def-002-github-scanner-missing-field`. Constructor, `healthCheck`, `scanTrending` and `searchByKeywords` messages use one `describeMissingCredentials` helper. New test covers token-only (healthy) and username-only (names `GITHUB_TOKEN_1`). Existing no-credentials test updated to the new message. `tsc` clean, 27 tests in `ScannerPlugins.test.ts` pass.
+- **Reversibility**: Reversible. Revert the PR.
+- **Owner and review trigger**: Defect sprint thread. Reopens if a second account's username label is needed in logs beyond the fallback.
+
+---
+
 ## DEC-20261223-006
 
 - **RRDA component and decision statement**: DEF-20261222-001 addendum (fourth instance). The scheduler startup line `INNOVATION AGENT: every 20 minutes, creative model ...` read `INNOVATION_CREATIVE_MODEL || 'gpt-4o'` directly, so with `LLM_PROVIDER=bitnet` it named a hosted model the process never calls. It now reports the provider and both models from the LLM client itself (`getProvider`, `getDefaultModel`, `getCreativeModel`), so the log and the calls cannot diverge.
@@ -994,6 +1006,18 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 
 ---
 
+## DEC-20261223-008
+
+- **RRDA component and decision statement**: Console rebuild API contract. Ratify the staged, additive set C-01 to C-15 under `/api/v1` described in the decision package, in this order: aggregate reads (C-01 to C-04), review marks and bulk archive (C-10, C-11), proposal lifecycle (C-12), events feed (C-15). Mark and proposal events are written from day one. C-13 (deep-analysis trigger) and re-score stay out. The new aggregate reads stay public like the existing reads, to be revisited at UPG-34. UPG-28 and UPG-29 are superseded by the console rebuild.
+- **Tier and tolerance basis**: Tier 2, Exception. New public API contract, new write paths, new tables. No tolerance band declared for the sprint, so Tier 2 by default. The PM instance did not ratify; the decision is Will's.
+- **Framework basis**: PRINCE2 manage by exception (Tier 2 escalation and ratification by the owner); ITIL 4 change enablement (normal change with public contract impact); PMBOK 7 Planning domain. Default framework used, none declared for this sprint.
+- **Ground truth queried**: decision package `console/CON-decision-package-api-contract.md` against main ce41e8e on 2026-12-23: 13 read endpoints, scanner CRUD and test, manual scan, single discovery archive, config GET and PATCH; no aggregates, proposal writes, marks or bulk actions. Gap named in the package: no live database was queried, so the query cost of C-01 and C-02 on a large table is unmeasured; mitigated by existing indexes and a 5000-row cap on C-02.
+- **Action**: Ratified by Will on 2026-12-23: "I approve the api recommendation", which selects Option 1 of the package. Executed as one PR per stage, OpenAPI updated with contract tests, zod validation on every write, CI green before merge. Stage 1 (C-01 to C-04) is the first PR. The roadmap edit marking UPG-28 and UPG-29 superseded in `upgrades-roadmap.md` followed from this ratification and is recorded here.
+- **Reversibility**: Reversible with cost. Endpoints can be deprecated; tables remain.
+- **Owner and review trigger**: Will. Reopens if Sprint 3 changes the `discoveries` schema in a way that breaks C-02 or C-03, or if UPG-34 changes the read-auth convention.
+
+---
+
 ## DEC-20261222-001
 
 - **RRDA component and decision statement**: `src/llm/client.ts` LLM client. Ratify an explicit, environment-configurable request timeout (`LLM_TIMEOUT_SECONDS`, default 1800 s) applied to the OpenAI-compatible client for both the `openai` and `bitnet` providers, so RRDA can run on a local model whose generation speed is hardware-bound.
@@ -1003,6 +1027,19 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: New env var `LLM_TIMEOUT_SECONDS` (unset, empty, non-numeric or non-positive falls back to 1800; never disables the timeout), applied via the SDK `timeout` option on both providers; documented in `.env.example`. SDK `maxRetries` is deliberately unchanged: with a long timeout a retried timeout can hold a call for up to three timeout periods, so retries remain a follow-up decision. Concurrency is not changed here and stays at one by operating convention.
 - **Reversibility**: Reversible. Revert the PR, or set `LLM_TIMEOUT_SECONDS=600` to restore the previous effective behavior. Note the `openai` provider also moves from the SDK default of 600 s to 1800 s unless overridden.
 - **Owner and review trigger**: PM Desk coordinator. Reopens if the local model or hardware changes (re-measure and adjust the variable), or if a scoring call is seen to hang past the limit in production.
+---
+
+## DEC-20261223-011
+
+- **RRDA component and decision statement**: `src/analyzers/RepoCloner.ts` and `src/analyzers/DeepAnalysisPipeline.ts`, finding S-1 of the capability gap register. The deep-analysis clone step built its git command as one shell string, `git clone "<url>" "<path>"`, and ran it through a shell, where `<url>` is `discoveries.url` exactly as a scanner stored it. Those URLs are not trusted: Hacker News submitters, RSS feeds and operator-defined API scanners all choose them. The only gate was a substring test for `github.com`, which a URL such as `https://example.test/?r=github.com$(command)` passes. A shell evaluates `$(...)`, backticks and a closing quote followed by `;` or `&` before git runs, so a crafted URL could execute commands on the machine running deep analysis, with that process's privileges and environment (including database credentials and API keys). Today the only trigger is the manual `npm run deep-analysis` CLI, so the flaw was latent. It would have become remotely triggerable by unattended input as soon as deep analysis was scheduled (register row G-01), which is why this fix ships before, and must stay ahead of, any scheduled deep analysis.
+- **Tier and tolerance basis**: Tier 2, Exception: security-bearing. The PM desk did not ratify it. Will ruled in his own words on 2026-12-23 05:57 UTC ("Go") after the decision package at `/mnt/project-files/upgrades/S-1-decision-package.md` was routed.
+- **Framework basis**: DevOps/SRE change management (blast-radius limit, rollback-first: one PR, revert restores the old behavior); ITIL 4 change enablement (normal change with an emergency-class priority for ordering); PMBOK 7 risk performance domain (a latent risk whose trigger, G-01, is a planned change, so the dependency is recorded).
+- **Ground truth queried**: `RepoCloner.clone` and `DeepAnalysisPipeline.analyze` and `analyzeUnprocessed` on origin/main 1afc6f0; reproduced the mechanism by running a harmless marker-file command through the same quoting. New tests fail on 1afc6f0 (the marker file is created, and non-GitHub URLs reach git) and pass on this branch. As of 2026-12-23.
+- **Action**: URLs are now parsed with a strict allowlist (`src/analyzers/githubUrl.ts`): scheme https or http, host exactly `github.com` or `www.github.com`, no credentials or port, owner and repository names matching GitHub's own naming rules, and the `git@github.com:owner/repo` form. The clone URL is rebuilt from the validated owner and repository, never passed through. Anything else is refused before any process starts. Git is started with `execFile('git', [argument array])`, so no shell is involved, with `--` before the URL and path. The candidate query in `analyzeUnprocessed` now selects only rows whose URL looks like a repository URL, so a rejected URL cannot clog the queue. Behavior change: URLs that are not plain GitHub repository URLs are no longer cloned (they previously failed in git anyway or, worse, ran). Tests: `githubUrl.test.ts`, `RepoCloner.security.test.ts` (fails on the old code), `RepoCloner.argv.test.ts`.
+- **Reversibility**: Reversible. Revert the PR. Reverting reintroduces the vulnerability.
+- **Dependency**: G-01 (scheduled deep analysis) must not land before this change. Recorded in the gap register.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens if any other code path spawns a process from stored or scanner-supplied text, or before G-01 merges.
+
 ---
 
 ## DEC-20261223-003
