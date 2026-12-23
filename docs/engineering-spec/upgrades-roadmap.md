@@ -275,6 +275,9 @@
 **Branch:** `upg/upg-14-deep-analysis-framework`  
 **Sprint:** 5
 
+> **Planning defect found 2026-12-23 (DEC-20261223-009).** The acceptance defines `deep_analyses` with `id UUID` and `discovery_id UUID`. The table already exists with `id SERIAL` and `discovery_id INT REFERENCES discoveries(id)`, and `discoveries.id` is an integer. Use the existing integer types and extend the table with an additive migration; do not recreate it.
+
+
 ---
 
 ### UPG-15: Code-aware analysis for repository discoveries
@@ -325,6 +328,13 @@
 **Dependencies:** UPG-09, GL-05 (pgvector)  
 **Branch:** `upg/upg-17-correlation-engine`  
 **Sprint:** 6
+
+> **Planning defect found 2026-12-23 (DEC-20261223-009). UPG-17 cannot start until the discovery embedding column and an embedding provider exist.**
+> 1. Discoveries have no embedding column. Only `innovation_proposals.concept_embedding` exists (`schema.sql`, `migrations/`). The acceptance "groups discoveries by embedding similarity" has nothing to read.
+> 2. The only embedding code is hardcoded to OpenAI `text-embedding-3-small` in `InnovationAgent.ts`. The local-first setup has no OpenAI key and its local server serves a chat model only. The provider abstraction is UPG-44, which is scheduled in Sprint 12, six sprints after this item, and this item does not list it as a dependency.
+> 3. `correlation_clusters.discovery_ids UUID[]` cannot hold discovery ids: `discoveries.id` is `SERIAL` (integer). It must be `INT[]`. A `correlations` table with `discovery_ids INT[]` already exists in `schema.sql`; decide whether this table replaces, extends or sits beside it.
+> Required before start: add UPG-44 (or a minimal local embedding provider) and the `discoveries.embedding` migration as dependencies, and fix the id type. Recommended: move UPG-44 ahead of UPG-17. Items that inherit the block: UPG-18, UPG-19, UPG-21 (through UPG-17 or UPG-18) and UPG-61. Re-sequencing is a schedule decision for the PM desk; it is not made here.
+
 
 ---
 
@@ -773,6 +783,9 @@
 **Dependencies:** UPG-41  
 **Branch:** `upg/upg-42-graceful-degradation`  
 **Sprint:** 12
+
+> **Planning defect found 2026-12-23 (DEC-20261223-009).** The fallback names `classification = 'UNSCORED'`. There is no `classification` column: the column is `intelligence_level`, nullable, and today a row exists only after scoring (UPG-08 and UPG-09 introduce the waiting state). Define the unscored representation against UPG-09 before writing this.
+
 
 ---
 
