@@ -7,6 +7,9 @@ import OpenAI from 'openai';
  */
 export const DEFAULT_LLM_TIMEOUT_SECONDS = 1800;
 
+/** setTimeout fires immediately above 2^31-1 ms (~24.8 days); clamp so a huge value cannot do that. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 function getProvider(): string {
   return process.env.LLM_PROVIDER || 'openai';
 }
@@ -20,7 +23,7 @@ export function getLLMTimeoutMs(): number {
   const raw = process.env.LLM_TIMEOUT_SECONDS?.trim();
   const seconds = raw ? Number(raw) : NaN;
   const effective = Number.isFinite(seconds) && seconds > 0 ? seconds : DEFAULT_LLM_TIMEOUT_SECONDS;
-  return Math.round(effective * 1000);
+  return Math.min(Math.round(effective * 1000), MAX_TIMEOUT_MS);
 }
 
 export function createLLMClient(): OpenAI {

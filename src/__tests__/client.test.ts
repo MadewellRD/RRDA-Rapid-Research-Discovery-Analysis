@@ -65,6 +65,12 @@ describe('LLM client factory (src/llm/client.ts)', () => {
     expect(createLLMClient().timeout).toBe(90_000);
   });
 
+  it('clamps an enormous LLM_TIMEOUT_SECONDS below the setTimeout overflow limit', async () => {
+    process.env.LLM_TIMEOUT_SECONDS = '9999999999';
+    const { getLLMTimeoutMs } = await import('../llm/client.js');
+    expect(getLLMTimeoutMs()).toBe(2_147_483_647);
+  });
+
   it.each(['', 'abc', '0', '-5', 'NaN'])(
     'falls back to the default for invalid LLM_TIMEOUT_SECONDS %j',
     async (v) => {
