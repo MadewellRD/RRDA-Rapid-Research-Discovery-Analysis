@@ -1168,3 +1168,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: INSERT gains `upvotes` and `comments`; ON CONFLICT refreshes them; values are whole numbers, missing or non-finite becomes 0, a negative Reddit score is kept. Rows stored before this change keep 0: the original counts cannot be recovered, they refresh on the next re-scan of the same item. Not changed: GitHub rows (no upvotes), the dashboard display.
 - **Reversibility**: Reversible. Revert the PR; stored counts are harmless data.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens if a scanner starts reporting a counter under another name.
+
+---
+
+## DEC-20261223-018
+
+- **RRDA component and decision statement**: Capability gap G-20. The README says two systemd services run RRDA, the API and the scheduler, and that the deploy script restarts both. `scripts/deploy.sh` restarted `rrda` and `rrda-dashboard` and never the scheduler, so every native deploy left the old scheduler process running old code, and no unit files shipped. The script now manages `rrda` and `rrda-scheduler` (plus `rrda-dashboard` only when that unit is installed), through one service list used by the restart, the health check and the rollback. Reference unit files are added under `scripts/systemd/`.
+- **Tier and tolerance basis**: Tier 1, Normal. A deployment script and reference files; no runtime, API or schema change. Will ruled G-20 "Open - Needs Code" on 2026-12-23.
+- **Framework basis**: DevOps/SRE change management (the deploy path must restart every process that runs the changed code; rollback-first: the existing code rollback is kept and uses the same service list); ITIL 4 change enablement (normal change).
+- **Ground truth queried**: `scripts/deploy.sh` and `package.json` scripts on origin/main; `src/server/index.ts` and `src/scheduler/index.ts` entry points; `isSchedulerEnabled` (the scheduler exits 0 by design when `ENABLE_SCHEDULER=false`). `bash -n` passes; `deployScript.test.ts` 7 tests pass. Not run against a real systemd host. As of 2026-12-23.
+- **Action**: Service list and helpers in `deploy.sh`; a cleanly exited scheduler counts as healthy; unit files `rrda.service` and `rrda-scheduler.service` (ExecStart matches the package start scripts, scheduler `TimeoutStopSec=45` above its 30 s shutdown grace); README systemd paragraph rewritten. One addition beyond the gap: the script now runs `npm run db:migrate` (with `.env` loaded) after the build and before the prune and restart. Without it a release whose code reads new columns, such as the G-05 assessment output columns, would start against an unmigrated database on any native deploy. Migrations are additive and are not rolled back by the script.
+- **Reversibility**: Reversible. Revert the PR; the unit files are reference copies and change nothing on a host until installed.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens after the first real deploy on a systemd host, or if a destructive migration is ever introduced (the script must then gain a backup step).

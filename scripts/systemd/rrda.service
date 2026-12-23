@@ -1,0 +1,20 @@
+# RRDA API (REST, port RDA_API_PORT, default 4000).
+# Install: copy to /etc/systemd/system/, set User and WorkingDirectory to your
+# checkout, then `systemctl daemon-reload && systemctl enable --now rrda`.
+# Settings come from the .env file in WorkingDirectory (the app loads it itself).
+[Unit]
+Description=RRDA API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rrda
+WorkingDirectory=/opt/rrda
+ExecStart=/usr/bin/node dist/server/index.js
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

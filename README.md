@@ -493,7 +493,7 @@ docker compose up -d
 
 A reference deploy script is at [`scripts/deploy.sh`](scripts/deploy.sh). It expects a Node 20 system install and a running PostgreSQL instance. Set `DEPLOY_DIR` to your checkout path before running.
 
-Two systemd services are expected: one for the API process and one for the scheduler. The deploy script builds TypeScript and restarts both.
+Two systemd services run RRDA: `rrda` (the API) and `rrda-scheduler` (scans, the innovation agent and alerts). Reference unit files are in [`scripts/systemd/`](scripts/systemd/); copy them to `/etc/systemd/system/` and set `User` and `WorkingDirectory` to your checkout. The deploy script pulls, installs, builds, applies pending database migrations (reading `DATABASE_URL` from `.env`), restarts `rrda` and `rrda-scheduler` (and `rrda-dashboard` if that unit is installed), health-checks them, and rolls the code back if a service does not come up. A scheduler started with `ENABLE_SCHEDULER=false` exits cleanly by design and counts as healthy. Migrations are not rolled back.
 
 ### Schema migrations
 

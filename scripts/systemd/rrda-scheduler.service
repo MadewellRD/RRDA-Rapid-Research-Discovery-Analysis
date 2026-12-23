@@ -1,0 +1,24 @@
+# RRDA scheduler (scanners, innovation agent, alerts). A separate process from
+# the API: restarting one does not restart the other, so deploy.sh restarts both.
+# Install: copy to /etc/systemd/system/, set User and WorkingDirectory to your
+# checkout, then `systemctl daemon-reload && systemctl enable --now rrda-scheduler`.
+# With ENABLE_SCHEDULER=false the process exits 0 at start; Restart=on-failure
+# leaves it stopped in that case, which deploy.sh treats as healthy.
+[Unit]
+Description=RRDA scheduler
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rrda
+WorkingDirectory=/opt/rrda
+ExecStart=/usr/bin/node dist/scheduler/index.js
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+# Give in-flight scans time to finish (SCHEDULER_SHUTDOWN_GRACE_MS, default 30 s).
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target
