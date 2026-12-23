@@ -68,6 +68,17 @@
 .plate-foot { padding-top: 10px; min-height: 2.6em; }
 .state { padding: 48px 0; max-width: 46ch; display: grid; gap: 12px; justify-items: start; }
 
+/* brush and marks */
+.plate { user-select: none; -webkit-user-select: none; }
+.plate-brush { fill: var(--c-amber); fill-opacity: 0.08; stroke: var(--c-amber); stroke-width: 1.4; stroke-dasharray: 5 4; pointer-events: none; }
+.brush-count { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.brush-count b { font: 800 40px/1 var(--f-display); color: var(--c-amber); }
+.brush-count span { color: var(--c-muted); font-size: var(--t-small); }
+.brush .actions { margin-top: 14px; }
+.inline { display: flex; gap: 18px; align-items: baseline; }
+.note-input { background: transparent; border: 0; border-bottom: 1.5px solid var(--c-muted); color: var(--c-bone); padding: 2px 0; width: 100%; font: 500 14px var(--f-text); }
+.actions + .actions { margin-top: 12px; }
+
 /* rail */
 .home-rail { padding-top: 22px; }
 .rail-title { font: 600 14px var(--f-display); color: var(--c-muted); margin: 30px 0 6px; }

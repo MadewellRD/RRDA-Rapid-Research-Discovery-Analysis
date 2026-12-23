@@ -17,7 +17,7 @@ export type ScanJob = {
 export type Overview = {
   asOf: string;
   windowDays: number;
-  totals: { discoveries: number; unscored: number };
+  totals: { discoveries: number; unscored: number; markedForReview?: number };
   window: {
     byLevel: Record<Level | 'UNSCORED', number>;
     byStatus: Record<'discovered' | 'analyzed' | 'archived', number>;
@@ -48,6 +48,12 @@ export type DiscoverySummary = {
   threat_score: string | number | null;
   opportunity_score: string | number | null;
   status: 'discovered' | 'analyzed' | 'archived';
+  /** Present from API stage 2 (C-10). */
+  mark?: 'review' | null;
+  mark_note?: string | null;
 };
 
 export type DiscoveryPage = { items: DiscoverySummary[]; page: number; limit: number; total: number };
+
+export type MarkResult = { discoveryId: number; state: 'review' | 'none'; note: string | null; updatedAt: string | null; changed: boolean };
+export type BulkArchiveResult = { archived: number[]; alreadyArchived: number[]; notFound: number[] };
