@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ApiError, apiGet, apiPatch, apiPut } from '../api/client';
-import { BulkArchiveResult, DiscoveryPage, DiscoverySummary, MarkResult, Overview, Plate, ScanJob } from '../api/types';
+import { apiGet } from '../api/client';
+import { BulkArchiveResult, DiscoveryPage, DiscoverySummary, Overview, Plate, ScanJob } from '../api/types';
 import { formatAge, windowLabel } from '../app/time';
+import { errorText, score } from '../app/text';
 import { useCapability } from '../hooks/useCapability';
 import { useElementWidth } from '../hooks/useElementWidth';
 import { usePolling } from '../hooks/usePolling';
@@ -9,6 +10,7 @@ import { Box, compose, pointsInBox } from '../plate/brush';
 import { BASELINE_DAYS, RECENT_HOURS, baselineSpanDays, splitByTime } from '../plate/change';
 import { PlateView } from '../plate/Plate';
 import { BrushPanel } from './BrushPanel';
+import { ArchiveControl, MarkControl } from './DiscoveryActions';
 
 const WINDOWS = [
   { days: 1, label: '24 h' },
@@ -21,20 +23,11 @@ const PLATE_CAP = 5000;
 
 type View = 'density' | 'change';
 
-export type HomeProps = {
+export type DiscoveriesProps = {
   apiKey: string;
   /** Lets the shell show the summary line for the loaded window. */
   onCaption: (caption: string) => void;
 };
-
-function score(value: string | number | null | undefined): string {
-  const n = typeof value === 'string' ? Number.parseFloat(value) : value;
-  return typeof n === 'number' && Number.isFinite(n) ? n.toFixed(1) : 'none';
-}
-
-function errorText(error: Error): string {
-  return error instanceof ApiError && error.status === 0 ? error.message : `The API answered: ${error.message}`;
-}
 
 function scannerLine(job: ScanJob, now: number): { text: string; failing: boolean } {
   if (job.status === 'failed') {
@@ -46,7 +39,7 @@ function scannerLine(job: ScanJob, now: number): { text: string; failing: boolea
   return { text: `ok, ${formatAge(job.completedAt ?? job.startedAt, now)}${stored}`, failing: false };
 }
 
-export function Home({ apiKey, onCaption }: HomeProps) {
+export function Discoveries({ apiKey, onCaption }: DiscoveriesProps) {
   const [days, setDays] = useState<number>(7);
   const [picked, setPicked] = useState<number | null>(null);
   const [view, setView] = useState<View>('density');
@@ -338,82 +331,7 @@ type SelectedProps = {
   now: number;
 };
 
-function MarkControl({ item, apiKey, onMarked }: { item: DiscoverySummary; apiKey: string; onMarked: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const marked = item.mark === 'review';
-
-  useEffect(() => {
-    setEditing(false);
-    setNote('');
-    setFailure(null);
-  }, [item.id]);
-
-  const save = async (state: 'review' | 'none', text: string) => {
-    setBusy(true);
-    setFailure(null);
-    try {
-      await apiPut<MarkResult>(`/api/v1/admin/discoveries/${item.id}/mark`, state === 'review' && text.trim() ? { state, note: text.trim() } : { state }, { apiKey });
-      setEditing(false);
-      onMarked();
-    } catch (cause) {
-      const err = cause as ApiError;
-      setFailure(err.status === 401 || err.status === 403 ? 'The admin key was refused. Set the right key and try again.' : `Could not save the mark. ${errorText(err)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!apiKey) {
-    return (
-      <div className="actions">
-        {marked ? <p className="quiet">Marked for review{item.mark_note ? `: ${item.mark_note}` : ''}.</p> : null}
-        <button type="button" className="link" disabled>{marked ? 'Clear mark' : 'Mark for review'}</button>
-        <p className="quiet">Marking needs the admin key. Set it at the top right.</p>
-      </div>
-    );
-  }
-  if (editing) {
-    return (
-      <form className="actions" onSubmit={(e) => { e.preventDefault(); void save('review', note); }}>
-        <label className="quiet" htmlFor="mark-note">Note, optional, up to 500 characters</label>
-        <input id="mark-note" className="note-input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-        <div className="inline">
-          <button type="submit" className="link" disabled={busy}>{busy ? 'Saving' : 'Save mark'}</button>
-          <button type="button" className="link quiet" disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
-        </div>
-        {failure ? <p className="fail-text" role="alert">{failure}</p> : null}
-      </form>
-    );
-  }
-  return (
-    <div className="actions">
-      {marked ? <p className="quiet">Marked for review{item.mark_note ? `: ${item.mark_note}` : ''}.</p> : null}
-      <div className="inline">
-        {marked ? (
-          <button type="button" className="link" disabled={busy} onClick={() => void save('none', '')}>Clear mark</button>
-        ) : null}
-        <button type="button" className="link" disabled={busy} onClick={() => { setNote(item.mark_note ?? ''); setEditing(true); }}>
-          {marked ? 'Edit note' : 'Mark for review'}
-        </button>
-      </div>
-      {failure ? <p className="fail-text" role="alert">{failure}</p> : null}
-    </div>
-  );
-}
-
 function Selected({ item, loading, error, apiKey, onArchived, onMarked, now }: SelectedProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-
-  useEffect(() => {
-    setConfirming(false);
-    setFailure(null);
-  }, [item?.id]);
-
   if (error && !item) {
     return <p className="quiet" role="alert">Could not load this discovery. {errorText(error)}</p>;
   }
@@ -422,20 +340,6 @@ function Selected({ item, loading, error, apiKey, onArchived, onMarked, now }: S
   }
 
   const archived = item.status === 'archived';
-  const archive = async () => {
-    setBusy(true);
-    setFailure(null);
-    try {
-      await apiPatch(`/api/v1/admin/discoveries/${item.id}/archive`, {}, { apiKey });
-      onArchived();
-    } catch (cause) {
-      const err = cause as ApiError;
-      setFailure(err.status === 401 || err.status === 403 ? 'The admin key was refused. Set the right key and try again.' : `Could not archive. ${errorText(err)}`);
-      setConfirming(false);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <article className="selected">
@@ -452,23 +356,7 @@ function Selected({ item, loading, error, apiKey, onArchived, onMarked, now }: S
       </div>
       {item.description ? <p className="blurb">{item.description}</p> : null}
       {archived ? null : <MarkControl item={item} apiKey={apiKey} onMarked={onMarked} />}
-      {archived ? (
-        <p className="quiet">Archived. This cannot be undone.</p>
-      ) : confirming ? (
-        <div className="actions">
-          <button type="button" className="link danger" disabled={busy} onClick={() => void archive()}>
-            {busy ? 'Archiving' : 'Archive for good'}
-          </button>
-          <button type="button" className="link quiet" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
-          <p className="quiet">Archiving is one-way. The discovery leaves the plate and cannot be restored.</p>
-        </div>
-      ) : (
-        <div className="actions">
-          <button type="button" className="link" disabled={!apiKey} onClick={() => setConfirming(true)}>Archive</button>
-          {!apiKey ? <p className="quiet">Archiving needs the admin key. Set it at the top right.</p> : null}
-        </div>
-      )}
-      {failure ? <p className="fail-text" role="alert">{failure}</p> : null}
+      {archived ? <p className="quiet">Archived. This cannot be undone.</p> : <ArchiveControl item={item} apiKey={apiKey} onArchived={onArchived} />}
     </article>
   );
 }

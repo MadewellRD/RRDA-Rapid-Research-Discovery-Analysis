@@ -38,7 +38,8 @@ describe('console routing', () => {
   });
 
   it('falls back to home for an unknown console path', () => {
-    expect(routeFromHash('#/nope')).toBe('home');
-    expect(routeFromHash('')).toBe('home');
+    expect(routeFromHash('#/nope')).toBe('briefing');
+    expect(routeFromHash('#/discoveries')).toBe('discoveries');
+    expect(routeFromHash('')).toBe('briefing');
   });
 });

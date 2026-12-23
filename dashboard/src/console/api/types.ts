@@ -57,3 +57,30 @@ export type DiscoveryPage = { items: DiscoverySummary[]; page: number; limit: nu
 
 export type MarkResult = { discoveryId: number; state: 'review' | 'none'; note: string | null; updatedAt: string | null; changed: boolean };
 export type BulkArchiveResult = { archived: number[]; alreadyArchived: number[]; notFound: number[] };
+
+export const PROPOSAL_STATUSES = ['proposed', 'in_review', 'accepted', 'archived'] as const;
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+
+export type Proposal = {
+  id: number;
+  name: string;
+  concept: string;
+  problem_statement: string | null;
+  /** Free text written by the agent. Not linked to discovery rows. */
+  inspiration_sources: string[] | null;
+  target_users: string | null;
+  capabilities: string[] | null;
+  novelty_score: number | null;
+  reasoning: string | null;
+  status: ProposalStatus;
+  created_at: string;
+};
+
+export type ProposalMove = {
+  id: number;
+  previousStatus: ProposalStatus;
+  status: ProposalStatus;
+  note: string | null;
+  changedAt: string;
+  allowedTransitions: ProposalStatus[];
+};

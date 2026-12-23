@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GET /api/v1/discoveries` accepts `status`, `sort` (`discovered_at`, `threat`, `opportunity`) and `dir`, with a deterministic `id` tiebreak. Unknown values are a 400. Default order is unchanged.
 - `GET /api/v1/jobs` accepts `source`, `status`, `limit` (1 to 100) and `before`. Default response is unchanged.
 - Console Home: a "What changed" view (last 24 hours against the previous 7 days, per day, computed in the browser from one plate read), drag-to-select on the plate with bulk archive through C-11, review marks with notes through C-10, and a marked-for-review list. Needs the stage 2 API.
+- Console Briefing (now the default screen): the system health in words, proposals waiting for a verdict with the agent reasoning and its free-text sources, critical and high discoveries since you last said you were caught up (kept in this browser), what needs you, and the last 24 hours. Verdicts use C-12; every part the system does not record yet is named on the page instead of shown as a number. The map, what-changed view and bulk archive move to a Discoveries screen.
 - Contract tests run against a real in-process Postgres (PGlite) with the repository's migrations applied.
 
 ## [2.0.0] - 2026-12-03
