@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Console read API (DEC-20261223-008, stage 1): `GET /api/v1/overview`, `GET /api/v1/discoveries/plate` and `GET /api/v1/jobs/{id}`. Aggregates are computed from live rows; unclassified rows are counted as unscored and never given a level.
 - `GET /api/v1/discoveries` accepts `status`, `sort` (`discovered_at`, `threat`, `opportunity`) and `dir`, with a deterministic `id` tiebreak. Unknown values are a 400. Default order is unchanged.
 - `GET /api/v1/jobs` accepts `source`, `status`, `limit` (1 to 100) and `before`. Default response is unchanged.
+- Console write API (DEC-20261223-008, stage 2): `PUT /api/v1/admin/discoveries/{id}/mark` (C-10) and `POST /api/v1/admin/discoveries/archive` (C-11, up to 200 ids, one transaction). Every mark change and archive appends to the new append-only `discovery_events` table (migration `1796300000000`); a trigger refuses UPDATE and DELETE. `GET /api/v1/discoveries` gains `mark=review` and a `mark` field, detail gains `mark` and `mark_note`, and the overview gains `totals.markedForReview`.
 - Console Home: a "What changed" view (last 24 hours against the previous 7 days, per day, computed in the browser from one plate read), drag-to-select on the plate with bulk archive through C-11, review marks with notes through C-10, and a marked-for-review list. Needs the stage 2 API.
 - Contract tests run against a real in-process Postgres (PGlite) with the repository's migrations applied.
 

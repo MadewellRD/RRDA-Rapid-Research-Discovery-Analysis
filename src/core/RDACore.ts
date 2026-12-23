@@ -9,6 +9,16 @@ import { createLLMClient, getDefaultModel, isLocalProvider } from '../llm/client
 // Load env vars
 dotenv.config();
 
+const MAX_REASONING_CHARS = 4000;
+const MAX_ACTION_CHARS = 1000;
+
+/** Returns a trimmed string capped at `max` characters, or null when there is no text. */
+function clampText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed.slice(0, max);
+}
+
 export class RDACore {
   private pool: Pool;
   private llm: ReturnType<typeof createLLMClient>;
@@ -95,6 +105,13 @@ Respond with valid JSON (no markdown):
   }
 
   async storeDiscovery(discovery: Discovery, assessment: IntelligenceLevel): Promise<number> {
+    // G-05: the model's reasoning, recommended action and deep-analysis flag are
+    // stored with the scores (they were previously discarded). Text is capped so
+    // a runaway completion cannot bloat the row.
+    const reasoning = clampText(assessment.reasoning, MAX_REASONING_CHARS);
+    const recommendedAction = clampText(assessment.recommendedAction, MAX_ACTION_CHARS);
+    const shouldAnalyzeDeep = typeof assessment.shouldAnalyzeDeep === 'boolean' ? assessment.shouldAnalyzeDeep : null;
+
     const result = await this.pool.query(
       // GL-33: status is written explicitly as 'analyzed' -- this insert
       // always runs after assessIntelligence() has already produced
@@ -103,14 +120,21 @@ Respond with valid JSON (no markdown):
       // archived rather than being silently revived to 'analyzed'.
       `INSERT INTO discoveries
        (source, source_id, url, title, description, stars, forks,
-        intelligence_level, threat_score, opportunity_score, metadata, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        intelligence_level, threat_score, opportunity_score, metadata,
+        reasoning, recommended_action, should_analyze_deep, assessed_model, assessed_at,
+        status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), $16)
        ON CONFLICT (source, url)
        DO UPDATE SET
          stars = EXCLUDED.stars,
          intelligence_level = EXCLUDED.intelligence_level,
          threat_score = EXCLUDED.threat_score,
          opportunity_score = EXCLUDED.opportunity_score,
+         reasoning = EXCLUDED.reasoning,
+         recommended_action = EXCLUDED.recommended_action,
+         should_analyze_deep = EXCLUDED.should_analyze_deep,
+         assessed_model = EXCLUDED.assessed_model,
+         assessed_at = EXCLUDED.assessed_at,
          status = CASE WHEN discoveries.status = 'archived'
                         THEN discoveries.status
                         ELSE EXCLUDED.status END,
@@ -128,6 +152,10 @@ Respond with valid JSON (no markdown):
         assessment.threatScore,
         assessment.opportunityScore,
         JSON.stringify(discovery.metadata || {}),
+        reasoning,
+        recommendedAction,
+        shouldAnalyzeDeep,
+        getDefaultModel(),
         'analyzed',
       ]
     );
