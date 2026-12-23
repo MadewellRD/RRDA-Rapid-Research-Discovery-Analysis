@@ -4,6 +4,7 @@ import logger from '../logger.js';
 import { RDACore } from '../core/RDACore.js';
 import { InnovationAgent } from '../agents/InnovationAgent.js';
 import { AlertOrchestrator } from '../notifiers/AlertOrchestrator.js';
+import { AutoDeepAnalysis } from './AutoDeepAnalysis.js';
 import { getCreativeModel, getDefaultModel, getProvider } from '../llm/client.js';
 import { getPool, closePool } from '../database/pool.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
@@ -75,6 +76,8 @@ export interface SchedulerDeps {
   core: Pick<RDACore, 'assessIntelligence' | 'storeDiscovery'>;
   innovation: { run(): Promise<unknown> };
   alerts: Pick<AlertOrchestrator, 'sendDailyDigest' | 'sendWeeklyReport'>;
+  /** G-01: picks and runs deep analyses for HIGH and CRITICAL repositories (ENABLE_AUTO_ANALYSIS). */
+  autoDeepAnalysis: { runOnce(): Promise<unknown> };
   pool: Pick<Pool, 'query'>;
   schedule: (expression: string, fn: () => void, options: { timezone: string }) => ScheduledTask;
   closePool: () => Promise<void>;
@@ -105,6 +108,7 @@ function resolveDeps(deps: Partial<SchedulerDeps>): SchedulerDeps {
     core: deps.core ?? new RDACore(),
     innovation: deps.innovation ?? new InnovationAgent(),
     alerts: deps.alerts ?? new AlertOrchestrator(),
+    autoDeepAnalysis: deps.autoDeepAnalysis ?? new AutoDeepAnalysis(),
     pool: deps.pool ?? getPool(),
     schedule: deps.schedule ?? ((expression, fn, options) => cron.schedule(expression, fn, options)),
     closePool: deps.closePool ?? closePool,
@@ -141,6 +145,8 @@ export class InnovationScheduler {
   /** Per-scanner-id overlap guard: in-flight runs keyed by scanner id. */
   private readonly running = new Map<string, Promise<void>>();
   private innovationRunning = false;
+  /** The deep-analysis run in flight, if any; shutdown waits for it with the scans. */
+  private deepAnalysisRun: Promise<void> | undefined;
   private readonly listeners: Array<[string, (...args: never[]) => void]> = [];
   private stopped = false;
 
@@ -211,6 +217,7 @@ export class InnovationScheduler {
 
     const schedule = this.deps.schedule;
     this.systemTasks.push(schedule('*/20 * * * *', () => void this.runInnovationCycle(), { timezone: TIMEZONE }));
+    this.systemTasks.push(schedule('*/10 * * * *', () => void this.runDeepAnalysis(), { timezone: TIMEZONE }));
     this.systemTasks.push(
       schedule('0 8 * * *', () => {
         logger.info('[SCHEDULED] Sending daily digest...');
@@ -274,6 +281,27 @@ export class InnovationScheduler {
   }
 
   // ─── Innovation Cycle ─────────────────────────────────────────
+
+  /**
+   * G-01: one automatic deep-analysis pass. The job decides whether it is
+   * switched on and what to pick; a tick that finds the previous pass still
+   * running does nothing, so a slow model never stacks clones.
+   */
+  async runDeepAnalysis(): Promise<void> {
+    if (this.stopped || this.deepAnalysisRun) return;
+    const run = this.deps.autoDeepAnalysis
+      .runOnce()
+      .then(() => undefined)
+      .catch((err: unknown) => {
+        logger.error(`[DEEP ANALYSIS] pass failed: ${err instanceof Error ? err.message : String(err)}`);
+        this.stats.errors++;
+      })
+      .finally(() => {
+        this.deepAnalysisRun = undefined;
+      });
+    this.deepAnalysisRun = run;
+    await run;
+  }
 
   async runInnovationCycle(): Promise<void> {
     if (this.innovationRunning) {
@@ -424,18 +452,19 @@ export class InnovationScheduler {
     for (const task of this.systemTasks) task.stop();
     this.systemTasks.length = 0;
 
-    if (this.running.size > 0) {
-      const ids = [...this.running.keys()];
+    const inFlight = [...this.running.values(), ...(this.deepAnalysisRun ? [this.deepAnalysisRun] : [])];
+    if (inFlight.length > 0) {
+      const ids = [...this.running.keys(), ...(this.deepAnalysisRun ? ['deep-analysis'] : [])];
       logger.info(`[SCHEDULER] waiting up to ${this.deps.shutdownGraceMs} ms for in-flight scans: ${ids.join(', ')}`);
       let timer: NodeJS.Timeout | undefined;
       const settled = await Promise.race([
-        Promise.allSettled([...this.running.values()]).then(() => true),
+        Promise.allSettled(inFlight).then(() => true),
         new Promise<boolean>((resolve) => {
           timer = setTimeout(() => resolve(false), this.deps.shutdownGraceMs);
         }),
       ]);
       if (timer) clearTimeout(timer);
-      if (!settled) logger.warn(`[SCHEDULER] shutdown grace expired with scans still running: ${[...this.running.keys()].join(', ')}`);
+      if (!settled) logger.warn(`[SCHEDULER] shutdown grace expired with work still running: ${ids.join(', ')}`);
     }
 
     await this.deps.closePool();

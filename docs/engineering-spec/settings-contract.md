@@ -90,7 +90,7 @@ AES-256-GCM per secret. A fresh 32-byte salt and 12-byte random nonce for every 
 
 ## Retired keys
 
-SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), ENABLE_AUTO_ANALYSIS, INNOVATION_CYCLE_MINUTES (no reader exists; ENABLE_SCHEDULER had none either until PR 74 made it real, and it is registered as environment-only), LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
+SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), INNOVATION_CYCLE_MINUTES (no reader exists; ENABLE_SCHEDULER had none either until PR 74 made it real, and it is registered as environment-only), LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
 
 ## Rotating the master key
 
@@ -111,3 +111,7 @@ A future rotation job must: open every `config_overrides.enc` row with the key v
 | The old console's Configuration subtitle still says "applied on next scheduler cycle" | The console rebuild replaces that screen; editing it here would be thrown away | CON-05 and CON-10 |
 | `readBy` is declared, not derived | Which process constructs which reader is a code fact the registry states by hand | The registry invariant test covers that a reader exists, not which process |
 | Master key loss is unrecoverable by design | Secrets are encrypted at rest; there is no escrow | Operator backup of the key, documented in `.env.example` |
+
+## Addendum DEC-20261223-028: automatic deep analysis
+
+Two keys, group `Deep analysis`, read by the scheduler only: `ENABLE_AUTO_ANALYSIS` (bool, live, default true) and `DEEP_ANALYSIS_MAX_PER_RUN` (int 1 to 20, live, default 2). `ENABLE_AUTO_ANALYSIS` was a retired key while nothing read it; it is restored here with a real reader (`src/scheduler/AutoDeepAnalysis.ts`) and removed from the retired list above. Turning it off stops a run in progress before its next clone.

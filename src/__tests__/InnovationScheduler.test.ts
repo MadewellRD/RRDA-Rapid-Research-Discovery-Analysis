@@ -41,6 +41,7 @@ function harness(records: ScannerConfigRecord[], existing: Array<{ source: strin
     core,
     innovation: { run: vi.fn(async () => null) },
     alerts: { sendDailyDigest: vi.fn(async () => undefined), sendWeeklyReport: vi.fn(async () => undefined) },
+    autoDeepAnalysis: { runOnce: vi.fn(async () => ({ analysed: 0, failed: 0 })) },
     pool: { query } as never,
     schedule: vi.fn((expression: string, fn: () => void, options: { timezone: string }) => {
       expect(options.timezone).toBe(TIMEZONE);
@@ -83,8 +84,8 @@ describe('InnovationScheduler config sourced from the database (UPG-02)', () => 
     const { scheduler, tasks } = harness([]);
     await scheduler.start({ runInitial: false });
     expect(scheduler.scheduledScannerIds()).toEqual([]);
-    // Only the innovation cycle and the two alert crons remain.
-    expect(tasks.map((t) => t.expression)).toEqual(['*/20 * * * *', '0 8 * * *', '0 9 * * 1']);
+    // Only the innovation cycle, the deep-analysis pass and the two alert crons remain.
+    expect(tasks.map((t) => t.expression)).toEqual(['*/20 * * * *', '*/10 * * * *', '0 8 * * *', '0 9 * * 1']);
   });
 
   it('scheduler source contains no scanner imports, scanner parameters or scanner cron literals', () => {
@@ -242,7 +243,7 @@ describe('InnovationScheduler dynamic scheduling and hot reload (UPG-05)', () =>
     h.source.records = [{ ...arxivDefaultRecord, config: { maxResults: 999 } }];
     await vi.advanceTimersByTimeAsync(30_000);
     expect(h.scheduler.scheduledScannerIds()).toEqual([]);
-    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['*/20 * * * *', '0 8 * * *', '0 9 * * 1']);
+    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['*/20 * * * *', '*/10 * * * *', '0 8 * * *', '0 9 * * 1']);
     await h.scheduler.shutdown();
   });
 
@@ -437,5 +438,52 @@ describe('InnovationScheduler dynamic scheduling and hot reload (UPG-05)', () =>
     await h.registry.sync();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.scheduler.scheduledScannerIds()).toEqual([]);
+  });
+});
+
+describe('automatic deep analysis in the scheduler (G-01)', () => {
+  it('runs the deep-analysis job on its ten-minute tick and counts a throwing pass as an error without crashing', async () => {
+    const h = harness([]);
+    await h.scheduler.start({ runInitial: false });
+    const task = h.tasks.find((t) => t.expression === '*/10 * * * *');
+    expect(task).toBeDefined();
+    task!.fn();
+    await vi.waitFor(() => expect(h.deps.autoDeepAnalysis!.runOnce).toHaveBeenCalledTimes(1));
+    (h.deps.autoDeepAnalysis!.runOnce as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('boom'));
+    await h.scheduler.runDeepAnalysis();
+    await h.scheduler.shutdown();
+  });
+
+  it('does not start a second pass while one is in flight, and shutdown waits for it', async () => {
+    const h = harness([]);
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    (h.deps.autoDeepAnalysis!.runOnce as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      await gate;
+      return { analysed: 1, failed: 0 };
+    });
+    await h.scheduler.start({ runInitial: false });
+    const first = h.scheduler.runDeepAnalysis();
+    await h.scheduler.runDeepAnalysis();
+    expect(h.deps.autoDeepAnalysis!.runOnce).toHaveBeenCalledTimes(1);
+    let closed = false;
+    (h.deps.closePool as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      closed = true;
+    });
+    const shutdown = h.scheduler.shutdown();
+    await Promise.resolve();
+    expect(closed).toBe(false);
+    finish();
+    await first;
+    await shutdown;
+    expect(closed).toBe(true);
+  });
+
+  it('starts no pass after shutdown', async () => {
+    const h = harness([]);
+    await h.scheduler.start({ runInitial: false });
+    await h.scheduler.shutdown();
+    await h.scheduler.runDeepAnalysis();
+    expect(h.deps.autoDeepAnalysis!.runOnce).not.toHaveBeenCalled();
   });
 });
