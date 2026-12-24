@@ -288,3 +288,26 @@ select.note-input { background: var(--c-ground-raise); padding: 4px 2px; }
 .ops-jobs li { justify-content: flex-start; gap: 4px 14px; }
 .ops-ledger li > span:first-child { flex: 1 1 40ch; min-width: 0; }
 .ops-ledger a { text-decoration: underline; text-decoration-color: var(--c-amber); text-underline-offset: 3px; }
+
+/* deep reports */
+.deep-reports { padding-top: 28px; }
+.dr-main { max-width: 78ch; }
+.dr-list { border-top: 1px solid var(--c-line); margin-top: 22px; }
+.dr-row { border-bottom: 1px solid var(--c-line); padding: 20px 0 22px; display: grid; gap: 8px; justify-items: start; }
+.dr-row .set-label a { text-decoration: underline; text-decoration-color: var(--c-amber); text-underline-offset: 3px; }
+.dr-arch { font: 600 var(--t-body) var(--f-text); color: var(--c-amber); }
+.dr-analysis { max-width: 70ch; white-space: pre-line; }
+.dr-analysis.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* search */
+.search { padding-top: 28px; }
+.se-main { max-width: 90ch; display: grid; gap: 12px; justify-items: start; }
+.se-filters { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 14px; width: 100%; align-items: end; }
+.se-list { width: 100%; border-top: 1px solid var(--c-line); }
+.se-list > li { border-bottom: 1px solid var(--c-line); }
+.se-list > li > button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; text-align: left; padding: 12px 0; background: none; border: 0; color: var(--c-bone); font: 500 15px var(--f-text); cursor: pointer; }
+.se-list > li > button .quiet { grid-column: 1; font-size: var(--t-small); }
+.se-list > li > button b { grid-row: 1; grid-column: 2; font: 800 20px var(--f-display); color: var(--c-amber); font-variant-numeric: tabular-nums; }
+.se-list > li > button[aria-pressed='true'] .rank-title { color: var(--c-amber); }
+.se-detail { padding: 6px 0 20px 14px; border-left: 2px solid var(--c-amber); margin: 0 0 14px; }
+@media (max-width: 900px) { .se-filters { grid-template-columns: minmax(0, 1fr); } }
