@@ -123,3 +123,78 @@ export type ProposalMove = {
   changedAt: string;
   allowedTransitions: ProposalStatus[];
 };
+
+/** Settings (CON-05). Contract: docs/engineering-spec/settings-contract.md. The registry in the API is the source of truth. */
+export type SettingSource = 'database' | 'environment' | 'default' | 'unset';
+export type SettingKind = 'string' | 'int' | 'bool' | 'url' | 'email' | 'enum';
+export type ApplyMode = 'live' | 'restart' | 'env-only';
+
+export type ProcessRuntime = {
+  value: string | null;
+  set: boolean;
+  source: SettingSource;
+  appliedUpdatedAt: string | null;
+  pendingRestart: boolean;
+  reportedAt: string;
+};
+
+export type Setting = {
+  key: string;
+  group: string;
+  label: string;
+  description: string;
+  readBy: string[];
+  type: SettingKind;
+  options?: string[];
+  min?: number;
+  max?: number;
+  secret: boolean;
+  apply: ApplyMode;
+  writable: boolean;
+  readOnlyReason: string | null;
+  controlledBy: 'database' | 'environment';
+  default: string | null;
+  effective: { value: string | null; isSet: boolean; source: SettingSource; updatedAt: string | null };
+  stored: { value?: string; updatedAt: string } | null;
+  runtime: Record<string, ProcessRuntime>;
+};
+
+export type SettingsView = {
+  generatedAt: string;
+  encryption: { configured: boolean; activeKeyVersion: number | null; keyVersionsInUse: number[] };
+  processes: Record<string, { startedAt: string; reportedAt: string }>;
+  settings: Setting[];
+};
+
+export type SettingsUpdate = {
+  ok: boolean;
+  changed: Array<{ key: string; apply: ApplyMode; secret: boolean }>;
+  unchanged: string[];
+  settings: Setting[];
+};
+
+export type SettingRejection = { key: string; code: 'unknown_key' | 'env_only' | 'invalid_value' | 'master_key_missing'; message: string };
+
+export type SettingHistoryEntry = {
+  id: number;
+  key: string;
+  action: 'set' | 'reset';
+  secret: boolean;
+  oldValue: string | null;
+  newValue: string | null;
+  changedAt: string;
+  actor: string;
+};
+
+export type SlotName = 'scoring' | 'clustering' | 'synthesis' | 'deep_analysis' | 'embeddings';
+
+export type SlotTestResult = {
+  slot: string;
+  ok: boolean;
+  endpoint?: string;
+  model?: string;
+  server?: string;
+  latencyMs: number;
+  dimensions?: number;
+  error?: string;
+};
