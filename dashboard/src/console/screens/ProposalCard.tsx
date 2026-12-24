@@ -6,6 +6,13 @@ import { writeFailure } from '../app/text';
 import { Capability } from '../api/probe';
 import { score } from '../app/text';
 
+const STATUS_WORDS: Record<ProposalStatus, string> = {
+  proposed: 'New',
+  in_review: 'Kept for review',
+  accepted: 'Accepted',
+  archived: 'Rejected',
+};
+
 type Verdict = { to: ProposalStatus; label: string; done: string };
 
 /** The moves the lifecycle allows, as the person would say them. accepted can only follow in_review. */
@@ -74,7 +81,7 @@ export function ProposalCard({ proposal, apiKey, lifecycle, now, onMoved }: Prop
       <div className="proposal-head">
         <div>
           <p className="meta">
-            {proposal.status === 'in_review' ? 'Kept for review' : 'New'}, proposed {formatAge(proposal.created_at, now)}
+            {STATUS_WORDS[proposal.status]}, proposed {formatAge(proposal.created_at, now)}
           </p>
           <h3 className="proposal-name">{proposal.name}</h3>
         </div>
