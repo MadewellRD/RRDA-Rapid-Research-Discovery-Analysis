@@ -2,7 +2,7 @@ import logger from '../logger.js';
 import { getSetting } from '../config/settings.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 import type { DeliveryOutcome } from './delivery.js';
-import type { ChatNotifier } from './ChatNotifier.js';
+import type { AcceptedProposal, ChatNotifier } from './ChatNotifier.js';
 
 export interface SlackAlert {
   type: 'critical' | 'high' | 'daily_digest' | 'weekly_report';
@@ -216,6 +216,32 @@ export class SlackNotifier implements ChatNotifier {
       ],
     };
 
+    return this.send(message);
+  }
+
+  /**
+   * G-04: a person accepted a proposal.
+   */
+  async sendProposalAccepted(proposal: AcceptedProposal): Promise<DeliveryOutcome> {
+    const clip = (text: string | null | undefined, max: number) => {
+      const value = (text ?? '').trim();
+      return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+    };
+    const fields = [
+      { type: 'mrkdwn', text: `*Evidence:*\n${proposal.evidenceCount} discoveries` },
+      ...(proposal.noveltyScore !== null ? [{ type: 'mrkdwn', text: `*Novelty:*\n${proposal.noveltyScore}/10` }] : []),
+    ];
+    const message = {
+      text: `Proposal accepted: ${proposal.name}`,
+      blocks: [
+        { type: 'header', text: { type: 'plain_text', text: '✅ Proposal accepted', emoji: true } },
+        { type: 'section', text: { type: 'mrkdwn', text: `*${clip(proposal.name, 200)}*\n${clip(proposal.concept, 600)}` } },
+        ...(proposal.problemStatement ? [{ type: 'section', text: { type: 'mrkdwn', text: `*Problem:*\n${clip(proposal.problemStatement, 500)}` } }] : []),
+        { type: 'section', fields },
+        ...(proposal.note ? [{ type: 'section', text: { type: 'mrkdwn', text: `*Note:*\n${clip(proposal.note, 500)}` } }] : []),
+        { type: 'context', elements: [{ type: 'mrkdwn', text: `${SEVERITY_INDICATOR.daily_digest} Proposal #${proposal.id}  ·  RRDA Intelligence` }] },
+      ],
+    };
     return this.send(message);
   }
 

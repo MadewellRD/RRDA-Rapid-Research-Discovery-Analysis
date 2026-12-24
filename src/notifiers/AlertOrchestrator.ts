@@ -2,7 +2,7 @@ import logger from '../logger.js';
 import { getSetting } from '../config/settings.js';
 import { SlackNotifier } from './SlackNotifier.js';
 import { TeamsNotifier } from './TeamsNotifier.js';
-import type { ChatName, ChatNotifier } from './ChatNotifier.js';
+import type { AcceptedProposal, ChatName, ChatNotifier } from './ChatNotifier.js';
 import { EmailNotifier } from './EmailNotifier.js';
 import { ReportGenerator } from './ReportGenerator.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
@@ -12,6 +12,9 @@ import type { DeliveryReport } from './delivery.js';
 
 /** G-02: default cap on real-time alerts sent per rolling hour (ALERT_MAX_PER_HOUR). */
 export const DEFAULT_ALERT_MAX_PER_HOUR = 10;
+
+/** G-04: attempts at telling the team about one accepted proposal before giving up. */
+export const ACCEPTED_PROPOSAL_MAX_ATTEMPTS = 3;
 
 export class AlertOrchestrator {
   private slack: ChatNotifier;
@@ -91,6 +94,67 @@ export class AlertOrchestrator {
       { level: assessment.level, threatScore: assessment.threatScore },
       delivery
     );
+  }
+
+  /**
+   * G-04: tells the team when a person accepts a proposal. Reads the
+   * append-only proposal_events log, so it works from the scheduler even though
+   * the verdict is written by the API process. An accepted event is notified
+   * once: any alerts row for it that delivered, or that tried and found nothing
+   * to try (every channel unconfigured), or three failed attempts, ends it.
+   * Only events from the last 24 hours are considered, so turning this on, or
+   * configuring a channel later, does not announce old verdicts.
+   */
+  async processAcceptedProposals(limit = 5): Promise<number> {
+    const { rows } = await this.pool.query(
+      `SELECT e.id AS event_id, e.note, p.id, p.name, p.concept, p.problem_statement,
+              p.novelty_score,
+              (SELECT COUNT(*)::int FROM proposal_discoveries pd WHERE pd.proposal_id = p.id) AS evidence_count
+         FROM proposal_events e
+         JOIN innovation_proposals p ON p.id = e.proposal_id
+        WHERE e.new_status = 'accepted'
+          AND e.created_at > NOW() - INTERVAL '24 hours'
+          AND NOT EXISTS (
+            SELECT 1 FROM alerts a
+             WHERE a.alert_type = 'proposal_accepted' AND a.metadata->>'eventId' = e.id::text
+               AND (a.delivered = TRUE OR COALESCE(a.metadata->>'retry', 'false') <> 'true')
+          )
+          AND (SELECT COUNT(*) FROM alerts a
+                WHERE a.alert_type = 'proposal_accepted' AND a.metadata->>'eventId' = e.id::text) < $2
+        ORDER BY e.id
+        LIMIT $1`,
+      [limit, ACCEPTED_PROPOSAL_MAX_ATTEMPTS]
+    );
+
+    let notified = 0;
+    for (const row of rows) {
+      const proposal: AcceptedProposal = {
+        id: Number(row.id),
+        name: String(row.name),
+        concept: String(row.concept ?? ''),
+        problemStatement: row.problem_statement ?? null,
+        noveltyScore: row.novelty_score === null || row.novelty_score === undefined ? null : Number(row.novelty_score),
+        note: row.note ?? null,
+        evidenceCount: Number(row.evidence_count ?? 0),
+      };
+      logger.info(`✅ Proposal ${proposal.id} accepted, notifying: ${proposal.name}`);
+      const report: DeliveryReport = {};
+      const { name, notifier } = this.chat;
+      await this.deliver(report, name, () => notifier.sendProposalAccepted(proposal));
+      await this.deliver(report, 'email', () => this.email.sendProposalAccepted(proposal));
+      logger.info(`Proposal accepted delivery: ${describeDelivery(report)}`);
+
+      const anySent = Object.values(report).some((r) => r.outcome === 'sent');
+      const anyFailed = Object.values(report).some((r) => r.outcome === 'failed');
+      await this.logAlert(
+        'proposal_accepted',
+        null,
+        { eventId: row.event_id, proposalId: proposal.id, proposalName: proposal.name, retry: !anySent && anyFailed },
+        report
+      );
+      if (anySent) notified++;
+    }
+    return notified;
   }
 
   /**

@@ -3,6 +3,11 @@ import type { DeliveryOutcome } from './delivery.js';
 import nodemailer from 'nodemailer';
 import { getSetting } from '../config/settings.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
+import type { AcceptedProposal } from './ChatNotifier.js';
+
+function escapeHtml(text: string | null | undefined): string {
+  return (text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 
 export interface EmailConfig {
   host: string;
@@ -109,6 +114,31 @@ export class EmailNotifier {
     };
 
     return this.send(mailOptions);
+  }
+
+  /**
+   * G-04: a person accepted a proposal. Every value is escaped, because a
+   * proposal's text is model output built from third-party content.
+   */
+  async sendProposalAccepted(proposal: AcceptedProposal): Promise<DeliveryOutcome> {
+    const html = `<!DOCTYPE html>
+<html><body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+  <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+    <h1>Proposal accepted</h1>
+    <h2>${escapeHtml(proposal.name)}</h2>
+    <p>${escapeHtml(proposal.concept)}</p>
+    ${proposal.problemStatement ? `<p><strong>Problem:</strong> ${escapeHtml(proposal.problemStatement)}</p>` : ''}
+    <p><strong>Proposal:</strong> #${proposal.id} &middot; <strong>Evidence:</strong> ${proposal.evidenceCount} discoveries${proposal.noveltyScore !== null ? ` &middot; <strong>Novelty:</strong> ${proposal.noveltyScore}/10` : ''}</p>
+    ${proposal.note ? `<p><strong>Note:</strong> ${escapeHtml(proposal.note)}</p>` : ''}
+    <p style="text-align: center; color: #999; margin-top: 20px;">RRDA Intelligence System</p>
+  </div>
+</body></html>`;
+    return this.send({
+      from: `"${this.fromName}" <${this.fromAddress}>`,
+      to: this.toAddress,
+      subject: `RRDA proposal accepted: ${proposal.name.replace(/[\r\n]+/g, ' ').slice(0, 120)}`,
+      html,
+    });
   }
 
   /**

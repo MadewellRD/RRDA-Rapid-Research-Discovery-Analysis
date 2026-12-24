@@ -2,7 +2,7 @@ import logger from '../logger.js';
 import { getSetting } from '../config/settings.js';
 import type { Discovery, IntelligenceLevel } from '../types/index.js';
 import type { DeliveryOutcome } from './delivery.js';
-import type { ChatNotifier, DailyDigestStats, WeeklyReportData } from './ChatNotifier.js';
+import type { AcceptedProposal, ChatNotifier, DailyDigestStats, WeeklyReportData } from './ChatNotifier.js';
 
 /** Teams rejects a message over 28 KB; text is clamped well below that. */
 const MAX_FIELD_CHARS = 400;
@@ -96,6 +96,25 @@ export class TeamsNotifier implements ChatNotifier {
         ...(threats ? [{ type: 'TextBlock', text: `Top threats\n${threats}`, wrap: true }] : []),
         ...(opportunities ? [{ type: 'TextBlock', text: `Top opportunities\n${opportunities}`, wrap: true }] : []),
         ...(trends ? [{ type: 'TextBlock', text: `Trends\n${trends}`, wrap: true }] : []),
+      ])
+    );
+  }
+
+  async sendProposalAccepted(proposal: AcceptedProposal): Promise<DeliveryOutcome> {
+    return this.send(
+      this.card('✅ Proposal accepted', 'good', [
+        { type: 'TextBlock', text: clamp(proposal.name, 200), weight: 'Bolder', wrap: true },
+        { type: 'TextBlock', text: clamp(proposal.concept, 600), wrap: true },
+        ...(proposal.problemStatement ? [{ type: 'TextBlock', text: `Problem: ${clamp(proposal.problemStatement, 500)}`, wrap: true }] : []),
+        {
+          type: 'FactSet',
+          facts: [
+            { title: 'Proposal', value: `#${proposal.id}` },
+            { title: 'Evidence', value: `${proposal.evidenceCount} discoveries` },
+            ...(proposal.noveltyScore !== null ? [{ title: 'Novelty', value: `${proposal.noveltyScore}/10` }] : []),
+          ],
+        },
+        ...(proposal.note ? [{ type: 'TextBlock', text: `Note: ${clamp(proposal.note, 500)}`, wrap: true }] : []),
       ])
     );
   }
