@@ -4,6 +4,7 @@ import { Proposal, ProposalMove, ProposalStatus } from '../api/types';
 import { formatAge } from '../app/time';
 import { writeFailure } from '../app/text';
 import { Capability } from '../api/probe';
+import { score } from '../app/text';
 
 type Verdict = { to: ProposalStatus; label: string; done: string };
 
@@ -65,6 +66,8 @@ export function ProposalCard({ proposal, apiKey, lifecycle, now, onMoved }: Prop
   };
 
   const sources = (proposal.inspiration_sources ?? []).filter((s) => typeof s === 'string' && s.trim() !== '');
+  const linked = proposal.evidence ?? [];
+  const themes = [...new Set(linked.map((e) => e.theme).filter(Boolean))];
 
   return (
     <article className="proposal" aria-label={proposal.name}>
@@ -92,18 +95,42 @@ export function ProposalCard({ proposal, apiKey, lifecycle, now, onMoved }: Prop
       {proposal.reasoning ? (
         <p className="proposal-field"><span className="quiet">Why the agent proposed it</span> {proposal.reasoning}</p>
       ) : null}
+      {linked.length > 0 ? (
+        <div className="proposal-field">
+          <p className="quiet">
+            The signals the agent was shown when it wrote this{themes.length > 1 ? `, grouped by the cluster it put them in` : ''}.
+            {proposal.evidence_count !== undefined && proposal.evidence_count > linked.length
+              ? ` ${linked.length} of ${proposal.evidence_count} shown, highest threat first.`
+              : ''}
+          </p>
+          <ul className="evidence">
+            {linked.map((e) => (
+              <li key={e.id}>
+                <a href={e.url} target="_blank" rel="noreferrer noopener">{e.title}</a>
+                <span className="quiet">
+                  {' '}{e.source}{e.theme ? `, ${e.theme}` : ''}, threat {score(e.threat)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {sources.length > 0 ? (
         <div className="proposal-field">
-          <p className="quiet">What the agent says inspired it. Free text, not linked to discoveries yet.</p>
+          <p className="quiet">
+            {linked.length > 0
+              ? 'What the agent wrote as its inspiration, in its own words.'
+              : 'What the agent says inspired it. Free text. This proposal predates the recorded link to discoveries.'}
+          </p>
           <ul className="evidence">
             {sources.map((s, i) => (
               <li key={`${i}-${s}`}>{s}</li>
             ))}
           </ul>
         </div>
-      ) : (
+      ) : linked.length === 0 ? (
         <p className="quiet">The agent cited no inspiration for this one.</p>
-      )}
+      ) : null}
 
       {verdicts.length === 0 ? null : lifecycle === 'absent' ? (
         <p className="quiet">Giving a verdict needs the proposal lifecycle API (C-12), which this server does not have yet.</p>

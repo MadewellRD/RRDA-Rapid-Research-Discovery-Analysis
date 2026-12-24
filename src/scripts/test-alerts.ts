@@ -1,15 +1,14 @@
 /**
  * test-alerts.ts — ESM-compatible alert system test.
  *
- * Replaces the old test-alerts.js which used require() in an ESM project.
- * Run: npx tsx test-alerts.ts   (or:  npm run build && node dist/test-alerts.js)
+ * Run: npm run alerts:test   (or, compiled: node dist/scripts/test-alerts.js)
  */
 
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { AlertOrchestrator } from './src/notifiers/AlertOrchestrator.js';
-import { closePool } from './src/database/pool.js';
+import { AlertOrchestrator } from '../notifiers/AlertOrchestrator.js';
+import { closePool } from '../database/pool.js';
 
 async function testAlerts() {
   console.log('🧪 TESTING RDA ALERT SYSTEM\n');

@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
+import fs from 'node:fs';
+import path from 'node:path';
+import { SCANNER_KINDS } from '../scanners/kinds.js';
 import { githubDefaultRecord } from '../scanners/GitHubScanner.js';
 import { hackerNewsDefaultRecord } from '../scanners/HackerNewsScanner.js';
 import { redditDefaultRecord } from '../scanners/RedditScanner.js';
@@ -85,5 +88,32 @@ describe('built-in scanner seed migration (UPG-02)', () => {
   it('down() removes only the built-in seed rows', () => {
     const sql = captureSql(seedMigration.down);
     expect(sql).toMatch(/DELETE FROM scanner_configs WHERE built_in = true AND scanner_id IN \('github', 'hackernews', 'reddit', 'arxiv'\)/);
+  });
+});
+
+describe('Reddit scanner retirement migration (G-18)', () => {
+  const retireMigration = require('../../migrations/1796320000000_retire-reddit-scanner.cjs');
+
+  it('disables only the built-in reddit row, never deletes it', () => {
+    const sql = captureSql(retireMigration.up);
+    expect(sql).toMatch(/UPDATE scanner_configs SET enabled = false WHERE built_in = true AND scanner_id = 'reddit'/);
+    expect(sql).not.toMatch(/DELETE|DROP/i);
+  });
+
+  it('down() turns the same row back on, so the retirement is reversible', () => {
+    const sql = captureSql(retireMigration.down);
+    expect(sql).toMatch(/UPDATE scanner_configs SET enabled = true WHERE built_in = true AND scanner_id = 'reddit'/);
+  });
+
+  it('sorts after every migration that creates or seeds scanner_configs, so a fresh database ends with reddit disabled', () => {
+    const files = fs.readdirSync(path.join(process.cwd(), 'migrations')).filter((f) => f.endsWith('.cjs')).sort();
+    const retire = files.indexOf('1796320000000_retire-reddit-scanner.cjs');
+    const seed = files.indexOf('1796280000001_seed-scanner-configs.cjs');
+    expect(seed).toBeGreaterThanOrEqual(0);
+    expect(retire).toBeGreaterThan(seed);
+  });
+
+  it('the scanner code and kind stay registered so the disabled row still validates', () => {
+    expect(SCANNER_KINDS.map((k) => k.kind)).toContain('reddit');
   });
 });
