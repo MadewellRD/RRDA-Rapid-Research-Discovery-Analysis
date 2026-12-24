@@ -10,6 +10,38 @@ import { Discovery, IntelligenceLevel } from '../types/index.js';
 import { DEFAULT_SCANNER_CONFIG_POLL_MS, ScannerRegistry } from '../scanners/ScannerRegistry.js';
 import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
 import { ScannerConfigRecord, ScannerPlugin } from '../scanners/ScannerPlugin.js';
+import { getSetting } from '../config/settings.js';
+
+/** Default Innovation Agent interval, in minutes (the registry default for INNOVATION_CYCLE_MINUTES). */
+export const DEFAULT_INNOVATION_CYCLE_MINUTES = 20;
+
+/**
+ * G-03: cron expression for an Innovation Agent interval. The registry only
+ * offers intervals that divide an hour or a day evenly, so the expression is
+ * exact (a step that does not divide 60 would restart at the top of the hour).
+ * Anything else falls back to the default rather than scheduling something
+ * that does not mean what the setting says.
+ */
+export function innovationCronExpression(minutes: number): string {
+  if (isExactInterval(minutes)) {
+    if (minutes < 60) return `*/${minutes} * * * *`;
+    const hours = minutes / 60;
+    return hours === 24 ? '0 0 * * *' : `0 */${hours} * * *`;
+  }
+  return innovationCronExpression(DEFAULT_INNOVATION_CYCLE_MINUTES);
+}
+
+function isExactInterval(minutes: number): boolean {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return false;
+  if (minutes < 60) return 60 % minutes === 0;
+  return minutes % 60 === 0 && 24 % (minutes / 60) === 0;
+}
+
+/** The interval the Innovation Agent should run at now: the live setting if valid, else the default. */
+export function currentInnovationMinutes(): number {
+  const parsed = Number.parseInt(getSetting('INNOVATION_CYCLE_MINUTES') ?? '', 10);
+  return isExactInterval(parsed) ? parsed : DEFAULT_INNOVATION_CYCLE_MINUTES;
+}
 
 /**
  * Innovation Scheduler
@@ -141,6 +173,10 @@ export class InnovationScheduler {
   /** Per-scanner-id overlap guard: in-flight runs keyed by scanner id. */
   private readonly running = new Map<string, Promise<void>>();
   private innovationRunning = false;
+  /** G-03: the innovation cron task, replaced when INNOVATION_CYCLE_MINUTES changes. */
+  private innovationTask: ScheduledTask | undefined;
+  private innovationMinutes = DEFAULT_INNOVATION_CYCLE_MINUTES;
+  private innovationWatch: NodeJS.Timeout | undefined;
   private readonly listeners: Array<[string, (...args: never[]) => void]> = [];
   private stopped = false;
 
@@ -195,7 +231,7 @@ export class InnovationScheduler {
       logger.info(`   [${scanner.id}] ${scanner.name}  ${scanner.enabled ? scanner.schedule : 'disabled'}`);
     }
     // DEF-20261222-001 addendum: report the models the LLM client will actually call.
-    logger.info(`INNOVATION AGENT: every 20 minutes, provider ${getProvider()}, scoring model ${getDefaultModel()}, creative model ${getCreativeModel()}`);
+    logger.info(`INNOVATION AGENT: every ${currentInnovationMinutes()} minutes, provider ${getProvider()}, scoring model ${getDefaultModel()}, creative model ${getCreativeModel()}`);
 
     for (const scanner of enabled) {
       this.scheduleScanner(scanner);
@@ -210,7 +246,10 @@ export class InnovationScheduler {
     logger.info(`[SCHEDULER] watching scanner_configs every ${this.deps.configPollMs} ms`);
 
     const schedule = this.deps.schedule;
-    this.systemTasks.push(schedule('*/20 * * * *', () => void this.runInnovationCycle(), { timezone: TIMEZONE }));
+    this.scheduleInnovation(currentInnovationMinutes());
+    // G-03: the interval is a live setting. Re-read it every config poll and replace the cron task on change.
+    this.innovationWatch = setInterval(() => this.syncInnovationInterval(), this.deps.configPollMs);
+    this.innovationWatch.unref();
     this.systemTasks.push(
       schedule('0 8 * * *', () => {
         logger.info('[SCHEDULED] Sending daily digest...');
@@ -235,7 +274,23 @@ export class InnovationScheduler {
       await this.runInnovationCycle();
     }
 
-    logger.info(`RRDA scheduler is live: ${this.scannerTasks.size} scanner schedules, innovation agent every 20 min`);
+    logger.info(`RRDA scheduler is live: ${this.scannerTasks.size} scanner schedules, innovation agent every ${this.innovationMinutes} min`);
+  }
+
+  private scheduleInnovation(minutes: number): void {
+    const expression = innovationCronExpression(minutes);
+    this.innovationTask = this.deps.schedule(expression, () => void this.runInnovationCycle(), { timezone: TIMEZONE });
+    this.innovationMinutes = minutes;
+    logger.info(`[SCHEDULER] innovation cycle scheduled "${expression}" (every ${minutes} min, ${TIMEZONE})`);
+  }
+
+  private syncInnovationInterval(): void {
+    if (this.stopped) return;
+    const minutes = currentInnovationMinutes();
+    if (minutes === this.innovationMinutes) return;
+    this.innovationTask?.stop();
+    this.scheduleInnovation(minutes);
+    logger.info(`[SCHEDULER] innovation interval changed to ${minutes} min without a restart`);
   }
 
   private listen(event: string, handler: (...args: never[]) => void): void {
@@ -361,10 +416,12 @@ export class InnovationScheduler {
    * hackernews_show and arxiv_category rows and re-assessed them every run).
    */
   private async processDiscoveries(scannerId: string, discoveries: Discovery[]): Promise<void> {
-    const relevant = discoveries.filter((d) => isRelevant(d));
-    const filtered = discoveries.length - relevant.length;
-    if (filtered > 0) {
-      logger.info(`[SCAN] [${scannerId}] filtered ${filtered}/${discoveries.length} off-topic, ${relevant.length} relevant`);
+    const relevant: Discovery[] = [];
+    const dropped: Discovery[] = [];
+    for (const d of discoveries) (isRelevant(d) ? relevant : dropped).push(d);
+    if (dropped.length > 0) {
+      logger.info(`[SCAN] [${scannerId}] filtered ${dropped.length}/${discoveries.length} off-topic, ${relevant.length} relevant`);
+      await this.recordFilterDrops(scannerId, dropped);
     }
 
     for (const discovery of relevant) {
@@ -412,6 +469,32 @@ export class InnovationScheduler {
     }
   }
 
+  /**
+   * Record what the keyword filter dropped, one row per distinct item (source
+   * and url), counting repeats. A failure here is logged and never stops the
+   * scan: the filter's behaviour does not depend on being recorded.
+   */
+  private async recordFilterDrops(scannerId: string, dropped: Discovery[]): Promise<void> {
+    const byKey = new Map<string, Discovery>();
+    for (const d of dropped) byKey.set(`${d.source}\u0000${d.url}`, d);
+    const items = [...byKey.values()];
+    try {
+      await this.deps.pool.query(
+        `INSERT INTO scan_filter_drops (source, url_md5, url, title, scanner_id)
+         SELECT x.source, md5(x.url), x.url, left(x.title, 300), $4::text
+         FROM unnest($1::text[], $2::text[], $3::text[]) AS x(source, url, title)
+         ON CONFLICT (source, url_md5) DO UPDATE
+           SET last_dropped_at = NOW(),
+               drop_count = scan_filter_drops.drop_count + 1,
+               title = EXCLUDED.title,
+               scanner_id = EXCLUDED.scanner_id`,
+        [items.map((d) => d.source.slice(0, 100)), items.map((d) => d.url), items.map((d) => d.title ?? ''), scannerId.slice(0, 100)]
+      );
+    } catch (err) {
+      logger.error(`[SCAN] [${scannerId}] could not record ${items.length} filtered items: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   // ─── Lifecycle ────────────────────────────────────────────────
 
   /**
@@ -429,6 +512,10 @@ export class InnovationScheduler {
     for (const [event, handler] of this.listeners) this.registry.off(event, handler as (...args: unknown[]) => void);
     this.listeners.length = 0;
     for (const id of [...this.scannerTasks.keys()]) this.unscheduleScanner(id, 'shutdown');
+    if (this.innovationWatch) clearInterval(this.innovationWatch);
+    this.innovationWatch = undefined;
+    this.innovationTask?.stop();
+    this.innovationTask = undefined;
     for (const task of this.systemTasks) task.stop();
     this.systemTasks.length = 0;
 

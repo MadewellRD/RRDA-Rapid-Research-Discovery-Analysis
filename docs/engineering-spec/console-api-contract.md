@@ -1,6 +1,6 @@
 # Console API contract
 
-Status: stages 1, 2 and 3 (C-01 to C-04, C-10, C-11, C-12) implemented. Stage 4 (C-15) is specified in the decision package and ships as its own PR. Authority: DEC-20261223-008, ratified by Will on 2026-12-23. The machine-readable contract is `openapi.yaml`; this file records the rules behind it.
+Status: all four stages implemented (C-01 to C-04, C-10, C-11, C-12, C-15, plus the agent cycle and filter drop records). Authority: DEC-20261223-008, ratified by Will on 2026-12-23. The machine-readable contract is `openapi.yaml`; this file records the rules behind it.
 
 ## Rules for every console endpoint
 
@@ -32,7 +32,25 @@ Event table. The decision package named `discovery_mark_events`; the table is `d
 
 C-12 proposal lifecycle. `PATCH /api/v1/admin/proposals/{id}` with `{ status, note? }` where status is `in_review`, `accepted` or `archived` and note is at most 500 characters. The state machine is proposed to in_review or archived, in_review to accepted or archived, accepted to archived; archived is terminal. Anything else is a 409 `{ error, status, allowedTransitions }`; a missing id is a 404. The row is locked (`SELECT ... FOR UPDATE`), updated and an event appended in one transaction. A repeated move is a 409 and writes no event, because the current status no longer allows it. Reads: `GET /api/v1/proposals/{id}` adds `allowedTransitions` and `events` (`previousStatus`, `newStatus`, `note`, `createdAt`); `GET /api/v1/proposals` gains `status`, `order` and `limit` (1 to 100) and keeps its default of the newest 20 as a bare array. Event table `proposal_events` is append-only: a trigger refuses UPDATE and DELETE.
 
-Not in this stage: the link from a proposal to the discoveries it was built from (the table stores that as free text), and any record of agent cycles that produced no proposal. Both need schema rulings and are named gaps.
+Agent cycles that produced no proposal, and the keyword-filter drops, are recorded from stage 4.
+
+## Stage 3 addendum: evidence and stored assessments (G-04, G-05)
+
+`GET /api/v1/proposals` and `GET /api/v1/proposals/{id}` gain `evidence_count` and `evidence`: the discoveries the Innovation Agent was shown when it wrote the proposal (`id`, `title`, `url`, `source`, `level`, `threat`, `opportunity`, `theme`). The list returns at most 10, highest threat first; the single read returns all. They come from the new `proposal_discoveries` table, written in the same statement as the proposal. This is the evidence the agent had, not a claim about which signals the model used. A proposal written before the table has `evidence: []` and `evidence_count: 0`; its free-text `inspiration_sources` is all there is, and the console says so. Existing fields and the default list shape are unchanged.
+
+`GET /api/v1/discoveries` rows gain `reasoning`, `recommended_action`, `should_analyze_deep`, `assessed_model` and `assessed_at` (stored by G-05; null for rows scored before it). They were already on the single read.
+
+## Stage 4
+
+Both facts the pipeline used to keep only in its log are now recorded (Will's ruling: queryable rows, not counts).
+
+`agent_cycles` is append-only (a trigger refuses UPDATE and DELETE): one row per Innovation Agent cycle with `started_at`, `finished_at`, `lookback_hours`, `discoveries_considered`, `clusters`, `outcome`, `reason`, `proposal_id` and `error`. Outcomes are `proposed`, `insufficient_signals` (fewer than 3 qualifying discoveries), `no_concept` (the model declined, or returned something that was not JSON; `reason` says which), `duplicate` and `failed`. It is written in a `finally`, so every path leaves a row; a failure to record is logged and never changes what the cycle returns.
+
+`scan_filter_drops` holds one row per distinct item (`source`, `url`) the keyword relevance filter dropped, with `first_dropped_at`, `last_dropped_at` and `drop_count`. A scanner that returns the same item every run updates one row, so growth is bounded by distinct items. It is not pruned yet: retention belongs to UPG-36. A figure for a window counts distinct items last dropped inside it, not drops per scan.
+
+C-15 `GET /api/v1/admin/events?type=&before=&limit=` returns one feed over `discovery_events`, `proposal_events`, `config_audit` and `agent_cycles`, newest first. `type` is an exact type (`discovery.mark`, `discovery.archive`, `proposal.status`, `config.change`, `agent.cycle`) or a group (`discovery`, `proposal`, `config`, `agent`). Ties break on table then id, and `nextBefore` carries that position (`<iso>|<table>:<id>`), so paging never drops or repeats a row; a plain ISO time is also accepted. Secret setting values are never returned (the audit table never stores them and the feed nulls them regardless). `GET /api/v1/admin/filter-drops?source=&before=&limit=` lists the dropped items with the same paging. Both sit behind the admin key.
+
+`GET /api/v1/overview` gains `agent` (`cycles`, `byOutcome`, `lastCycle`) and `filter` (`dropped`, `bySource`) for the window. They are aggregates with no titles, so they stay public like the rest of the overview.
 
 ## Named gaps
 
