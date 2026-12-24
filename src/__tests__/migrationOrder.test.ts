@@ -28,4 +28,17 @@ describe('migration filenames', () => {
     }
     expect(clashes, `duplicate migration prefixes: ${clashes.join('; ')}`).toEqual([]);
   });
+
+  it('the discovery marks migration sorts after every migration a deployed database had already applied', () => {
+    // A database that applied settings-overrides and assessment-output before
+    // discovery-marks-and-events existed must see it as a new, later migration.
+    // node-pg-migrate refuses to run when a not-yet-run migration sorts before
+    // one that already ran.
+    const marks = files.indexOf('1796350000000_discovery-marks-and-events.cjs');
+    expect(marks).toBeGreaterThanOrEqual(0);
+    for (const applied of ['1796300000000_settings-overrides.cjs', '1796310000000_assessment-output.cjs']) {
+      expect(files.indexOf(applied)).toBeGreaterThanOrEqual(0);
+      expect(marks).toBeGreaterThan(files.indexOf(applied));
+    }
+  });
 });

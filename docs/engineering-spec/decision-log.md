@@ -1394,3 +1394,17 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: README, `RDACore.ts`, `docs/engineering-spec/index.md`, the migration and its test.
 - **Reversibility**: Reversible for the README and code (revert the PR). The drop is reversible-with-cost: the empty table comes back, any rows would not.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens when the opportunities feature is designed (a new table with a purpose-built schema).
+
+---
+
+## DEC-20261224-007
+
+- **RRDA component and decision**: Migrations. Four duplicate timestamp prefixes (1796300000000, 1796310000000, 1796320000000, 1796330000000) are made unique, and a CI test fails on any duplicate. The duplicate at 1796300000000 broke the migrate step on a database that had already applied `settings-overrides`: `discovery-marks-and-events` sorted before it and was not yet run, and node-pg-migrate refuses to run when a not-yet-run migration precedes one that has run.
+- **Review finding, fixed here**: the first version renamed `discovery-marks-and-events` to 1796300000001, which sorts after `settings-overrides` but still before `assessment-output` (1796310000000). A database that had applied both would fail the same way. Checked with the node-pg-migrate sort and order check: the first version passes for a database with only `settings-overrides` and fails with `assessment-output` also applied; moving the file to 1796350000000, after every existing migration, passes both. No other migration references the tables it creates, so a fresh database is unaffected. The three other renames (the later-named file of each pair) keep their relative order and are correct only for databases that had not applied them; the author recorded that none had.
+- **Tier and tolerance basis**: Tier 1. No schema change; filenames only. Reversible by renaming back on a database that has not run the migration.
+- **Framework basis**: ITIL 4 change enablement (normal change, with a deployed-state check); DevOps/SRE change management (CI guard against the recurrence); PMBOK 7 delivery domain.
+- **Ground truth queried**: `migrations/`, node-pg-migrate's migration sort and `checkOrder`, `git log` for when each migration landed and the earlier rename of `assessment-output` (ca9d765). Not queried: the `pgmigrations` table of the deployed stack, which this thread cannot reach. If that table lists `1796300000000_assessment-output` under its old name, this fix does not apply to it either, and a one-time `node-pg-migrate up --no-check-order` is the remedy. As of 2026-12-24.
+- **Action**: file renames, `migrationOrder.test.ts` (duplicates, filename shape, marks sorts after the applied migrations), one reference updated in `scannerConfigMigrations.test.ts`.
+- **Reversibility**: Reversible.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens if a database reports another order error, or when a migration is added by a parallel branch.
+
