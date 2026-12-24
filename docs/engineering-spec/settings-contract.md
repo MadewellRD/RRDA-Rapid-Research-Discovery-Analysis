@@ -90,7 +90,7 @@ AES-256-GCM per secret. A fresh 32-byte salt and 12-byte random nonce for every 
 
 ## Retired keys
 
-SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), ENABLE_AUTO_ANALYSIS, LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
+SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
 
 ## Rotating the master key
 
@@ -129,3 +129,7 @@ Endpoints, four entries (n = 1 to 4), group `Models: endpoint n`, read by both p
 Slots, five (scoring, clustering, synthesis, deep analysis, embeddings), group `Models: <slot>`: `LLM_<SLOT>_ENDPOINT` (string, live; an endpoint name), `LLM_<SLOT>_MODEL` (string, live) and `LLM_<SLOT>_TIMEOUT_SECONDS` (int 1 to 86400, live), with `DEEP_ANALYSIS` for deep analysis. None has a registry default; resolution is in `src/llm/slots.ts`. An unset slot inherits the scoring slot's endpoint, model and timeout; an unset scoring slot uses the legacy provider settings (`LLM_PROVIDER`, `BITNET_*`, `OPENAI_API_KEY`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, `LLM_TIMEOUT_SECONDS`) as the endpoint `default`, so an unchanged environment resolves as before.
 
 A key belongs to its endpoint and is never sent to another. `OPENAI_API_KEY` goes only to the `default` endpoint. A slot that names an endpoint that is not defined, or has no URL, fails closed with a message naming the setting; nothing is sent to a fallback server.
+
+## Addendum DEC-20261223-028: automatic deep analysis
+
+Two keys, group `Deep analysis`, read by the scheduler only: `ENABLE_AUTO_ANALYSIS` (bool, live, default true) and `DEEP_ANALYSIS_MAX_PER_RUN` (int 1 to 20, live, default 2). `ENABLE_AUTO_ANALYSIS` was a retired key while nothing read it; it is restored here with a real reader (`src/scheduler/AutoDeepAnalysis.ts`) and removed from the retired list above. Turning it off stops a run in progress before its next clone.

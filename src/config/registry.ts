@@ -99,6 +99,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
   { key: 'SLACK_WEBHOOK_URL', label: 'Slack webhook', readBy: ['scheduler'], group: 'Notifications', description: 'Slack incoming webhook URL.', type: 'url', apply: 'restart', secret: true },
 
   // Deep analysis storage
+  { key: 'ENABLE_AUTO_ANALYSIS', label: 'Automatic deep analysis', readBy: ['scheduler'], group: 'Deep analysis', description: 'When on, the scheduler deep-analyses HIGH and CRITICAL GitHub discoveries by itself, a few at a time. Off stops it before the next clone.', type: 'bool', apply: 'live', secret: false, default: 'true' },
+  { key: 'DEEP_ANALYSIS_MAX_PER_RUN', label: 'Deep analyses per run', readBy: ['scheduler'], group: 'Deep analysis', description: 'Most repositories the scheduler deep-analyses in one ten-minute run. Each takes a clone and one model call, so on a slow local model keep it low.', type: 'int', min: 1, max: 20, apply: 'live', secret: false, default: '2' },
   { key: 'MAX_CLONE_SIZE_MB', label: 'Largest clone (MB)', readBy: ['scheduler'], group: 'Deep analysis', description: 'Largest repository clone accepted for deep analysis, in MB.', type: 'int', min: 1, max: 20000, apply: 'restart', secret: false, default: '500' },
   { key: 'CLONE_RETENTION_HOURS', label: 'Clone retention (hours)', readBy: ['scheduler'], group: 'Deep analysis', description: 'How long a clone is kept on disk, in hours.', type: 'int', min: 1, max: 720, apply: 'restart', secret: false, default: '1' },
 

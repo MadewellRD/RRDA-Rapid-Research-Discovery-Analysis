@@ -109,11 +109,11 @@ describe('SettingsService writes', () => {
   it('rejects unknown, environment-only and invalid keys atomically, writing nothing', async () => {
     const db = createFakeSettingsDb();
     const service = new SettingsService(db, box());
-    const attempt = service.update({ SMTP_HOST: 'ok.example', ENABLE_AUTO_ANALYSIS: 'false', CORS_ORIGINS: 'https://x', SETTINGS_MASTER_KEY: 'x', SMTP_PORT: '99999' });
+    const attempt = service.update({ SMTP_HOST: 'ok.example', NOT_A_REGISTERED_KEY: 'false', CORS_ORIGINS: 'https://x', SETTINGS_MASTER_KEY: 'x', SMTP_PORT: '99999' });
     await expect(attempt).rejects.toBeInstanceOf(SettingsRejectedError);
     const error = (await attempt.catch((e) => e)) as SettingsRejectedError;
     expect(error.errors.map((e) => [e.key, e.code])).toEqual([
-      ['ENABLE_AUTO_ANALYSIS', 'unknown_key'],
+      ['NOT_A_REGISTERED_KEY', 'unknown_key'],
       ['CORS_ORIGINS', 'env_only'],
       ['SETTINGS_MASTER_KEY', 'env_only'],
       ['SMTP_PORT', 'invalid_value'],
