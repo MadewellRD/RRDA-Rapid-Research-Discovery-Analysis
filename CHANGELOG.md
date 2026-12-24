@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Model slots (G-11, DEC-20261224-002): `POST /api/v1/admin/llm/slots/{slot}/test` sends one tiny request to what a slot resolves to and reports ok, latency and the error, never the key. The embeddings slot must return 1536 dimensions; the Innovation Agent now falls back to the string comparison, with a warning, when a model returns another size instead of failing in the database.
 - Scanning (G-06, DEC-20261224-003): the dashboard scan and the command-line scan apply the same whole-word domain filter as the scheduler before any model call, and every path records what it dropped in the filter-drop log.
 - Docker (G-08, DEC-20261224-005): docker-compose now passes the documented `LLM_TIMEOUT_SECONDS`, `SMTP_SECURE`, `NODE_ENV`, `LOG_LEVEL`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, scanner timing and `SCANNER_PRIVATE_HOST_ALLOWLIST` settings into the containers, and a test fails if `.env.example` documents a name that no container receives.
+- README (G-23, G-25, G-26, DEC-20261224-006): the Innovation Agent paragraph and the API reference now match the code and `openapi.yaml`. Removed the unused `RDACore.performFullScan`. The unused `opportunities` table is dropped by migration `1796340000000`, which refuses to run if the table holds rows.
 - Contract tests run against a real in-process Postgres (PGlite) with the repository's migrations applied.
 
 ## [2.0.0] - 2026-12-03
