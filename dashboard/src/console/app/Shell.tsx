@@ -25,14 +25,13 @@ export function Shell({ route, caption, apiKeySet, onSetKey, onClearKey, childre
     <div className="shell">
       <header className="shell-header">
         <a className="wordmark" href="#/" aria-label="RRDA home">RRDA</a>
-        <p className="caption" aria-live="polite">{caption}</p>
+        <p className="caption" aria-live="polite" title={caption || undefined}>{caption}</p>
         <nav className="shell-nav" aria-label="Console">
           {ROUTES.map((r) => (
             <a key={r.id} href={`#${r.path}`} aria-current={r.id === route ? 'page' : undefined}>
               {r.label}
             </a>
           ))}
-          <a href="#overview" className="classic">Classic console</a>
         </nav>
         <div className="keybox">
           {editing ? (

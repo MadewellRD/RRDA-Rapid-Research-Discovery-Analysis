@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatAge, windowLabel } from '../../console/app/time';
-import { isConsoleHash, routeFromHash } from '../../console/app/routes';
+import { routeFromHash } from '../../console/app/routes';
 
 const NOW = Date.parse('2026-12-23T12:00:00Z');
 
@@ -29,12 +29,13 @@ describe('windowLabel', () => {
 });
 
 describe('console routing', () => {
-  it('claims empty and #/ hashes and leaves the classic ones alone', () => {
-    expect(isConsoleHash('')).toBe(true);
-    expect(isConsoleHash('#')).toBe(true);
-    expect(isConsoleHash('#/')).toBe(true);
-    expect(isConsoleHash('#overview')).toBe(false);
-    expect(isConsoleHash('#config')).toBe(false);
+  it('sends a classic hash to the screen that replaced it', () => {
+    expect(routeFromHash('#overview')).toBe('briefing');
+    expect(routeFromHash('#intelligence')).toBe('search');
+    expect(routeFromHash('#reports')).toBe('reports');
+    expect(routeFromHash('#proposals')).toBe('proposals');
+    expect(routeFromHash('#operations')).toBe('operations');
+    expect(routeFromHash('#config')).toBe('settings');
   });
 
   it('falls back to home for an unknown console path', () => {

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ScannerSummary, scannerApi } from '../../scanners/api';
 import { apiGet, apiPost } from '../api/client';
-import { ScanJob, ScanQueued } from '../api/types';
+import { ScanJob, ScanQueued, SourceStatus } from '../api/types';
 import { writeFailure, errorText } from '../app/text';
 import { usePolling } from '../hooks/usePolling';
-import { jobIsActive, jobLine, opsSummary } from '../ops/logic';
+import { jobIsActive, jobLine, opsSummary, storedWords } from '../ops/logic';
 import { Ledger } from './Ledger';
 
 const ACTIVE_MS = 3_000;
@@ -16,6 +16,8 @@ export type OperationsProps = { apiKey: string; onCaption: (caption: string) => 
 export function Operations({ apiKey, onCaption }: OperationsProps) {
   const [fast, setFast] = useState(false);
   const jobs = usePolling<ScanJob[]>((signal) => apiGet<ScanJob[]>(`/api/v1/jobs?limit=${JOB_LIMIT}`, { signal }), fast ? ACTIVE_MS : IDLE_MS, `jobs:${fast}`);
+  const sources = usePolling<SourceStatus[]>((signal) => apiGet<SourceStatus[]>('/api/v1/sources', { signal }), IDLE_MS, 'sources');
+  const stored = useMemo(() => new Map((sources.data ?? []).map((r) => [r.name, r])), [sources.data]);
   const api = useMemo(() => scannerApi(apiKey), [apiKey]);
   const [scanners, setScanners] = useState<ScannerSummary[] | null>(null);
   const [scannersFailure, setScannersFailure] = useState<string | null>(null);
@@ -80,7 +82,10 @@ export function Operations({ apiKey, onCaption }: OperationsProps) {
             <ul className="ops-scanners">
               {scanners.map((s) => (
                 <li key={s.id}>
-                  <span>{s.name}{s.enabled ? '' : ' (disabled on schedule, a manual scan still runs)'}</span>
+                  <span>
+                    {s.name}{s.enabled ? '' : ' (disabled on schedule, a manual scan still runs)'}
+                    {stored.get(s.id) ? <span className="quiet">{` ${storedWords(stored.get(s.id)!)}`}</span> : null}
+                  </span>
                   <button
                     type="button"
                     className="link"

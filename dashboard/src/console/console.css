@@ -26,7 +26,7 @@
   padding: 26px var(--gutter) 0;
 }
 .wordmark { font: 800 19px var(--f-display); letter-spacing: 0.06em; }
-.caption { color: var(--c-muted); font-size: 14px; min-height: 1.4em; }
+.caption { color: var(--c-muted); font-size: 14px; min-height: 1.4em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-nav { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; }
 .shell-nav a { color: var(--c-muted); padding-bottom: 2px; border-bottom: 1.5px solid transparent; }
 .shell-nav a[aria-current='page'] { color: var(--c-bone); border-bottom-color: var(--c-amber); }
@@ -217,7 +217,7 @@ select.note-input { background: var(--c-ground-raise); padding: 4px 2px; }
   .set-dot { margin-left: 6px; margin-right: 0; }
 }
 
-/* scanners, and the schema-driven config form (shared with the classic console) restyled to this ground */
+/* scanners, and the schema-driven config form (SchemaForm) restyled to this ground */
 .scanners { padding-top: 28px; }
 .sc-main { max-width: 78ch; }
 .sc-summary { margin: 4px 0 8px; max-width: none; }

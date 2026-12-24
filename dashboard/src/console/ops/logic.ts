@@ -1,4 +1,4 @@
-import { LedgerEvent, ScanJob } from '../api/types';
+import { LedgerEvent, ScanJob, SourceStatus } from '../api/types';
 import { formatAge } from '../app/time';
 
 const PROPOSAL_WORDS: Record<string, string> = { proposed: 'waiting', in_review: 'kept for review', accepted: 'accepted', archived: 'rejected' };
@@ -80,4 +80,10 @@ export function opsSummary(jobs: ScanJob[], now: number): string {
   const last = jobs[0];
   if (!last) return 'No scan has run yet.';
   return `Nothing is running. The last scan was ${last.source}, ${last.status === 'failed' ? 'failed' : 'finished'} ${formatAge(last.completedAt ?? last.startedAt, now)}.`;
+}
+
+/** What is stored from one scanner, in words. Counts are rows in `discoveries`, not items scanned. */
+export function storedWords(s: Pick<SourceStatus, 'total_discoveries' | 'recent_discoveries'>): string {
+  if (s.total_discoveries === 0) return 'Nothing stored yet.';
+  return `${s.total_discoveries.toLocaleString('en-US')} stored, ${s.recent_discoveries.toLocaleString('en-US')} in the last 7 days.`;
 }

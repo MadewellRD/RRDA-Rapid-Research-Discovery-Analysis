@@ -6,7 +6,7 @@ import '@fontsource/syne/600.css';
 import '@fontsource/syne/800.css';
 import '@fontsource/instrument-sans/500.css';
 import '@fontsource/instrument-sans/700.css';
-import './styles.css';
+import './console/base.css';
 import './console/tokens.css';
 import './console/console.css';
 

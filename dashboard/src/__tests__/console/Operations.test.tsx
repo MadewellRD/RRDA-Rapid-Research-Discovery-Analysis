@@ -19,6 +19,7 @@ function install(over: Over = {}) {
     calls.push({ method, path: url.pathname, search: url.search, body: init.body ? JSON.parse(String(init.body)) : undefined, key: headers['x-api-key'] ?? null });
     const respond = (status: number, body: unknown) => ({ ok: status < 300, status, statusText: '', json: async () => body }) as Response;
     if (url.pathname === '/api/v1/jobs') return respond(200, over.jobs ? over.jobs() : [job({})]);
+    if (url.pathname === '/api/v1/sources') return respond(200, [{ name: 'hackernews', enabled: true, last_scan: iso(5), total_discoveries: 1234, recent_discoveries: 56 }]);
     if (url.pathname === '/api/v1/scanners') return respond(200, { scanners: [scanner('hackernews'), scanner('github', false)] });
     if (url.pathname === '/api/v1/admin/scans' && method === 'POST') {
       if (over.scanStatus && over.scanStatus >= 400) return respond(over.scanStatus, { error: 'Too many requests, please try again later.' });
@@ -51,6 +52,12 @@ describe('Operations', () => {
     const post = calls.find((c) => c.method === 'POST')!;
     expect(post).toMatchObject({ path: '/api/v1/admin/scans', body: { source: 'hackernews' }, key: 'k1' });
     expect(calls.filter((c) => c.path === '/api/v1/jobs').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('says what is stored from each scanner that has a source row', async () => {
+    install();
+    render(<Operations apiKey="k1" onCaption={() => undefined} />);
+    expect(await screen.findByText(/1,234 stored, 56 in the last 7 days\./)).toBeInTheDocument();
   });
 
   it('says a disabled scanner can still be run by hand', async () => {

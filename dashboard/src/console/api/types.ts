@@ -230,3 +230,12 @@ export type LedgerEvent = {
 export type EventPage = { items: LedgerEvent[]; nextBefore: string | null };
 
 export type ScanQueued = { id: string; status: 'queued'; source: string };
+
+/** GET /api/v1/sources: per configured scanner, what is stored from it. `name` is the scanner id. */
+export type SourceStatus = {
+  name: string;
+  enabled: boolean;
+  last_scan: string | null;
+  total_discoveries: number;
+  recent_discoveries: number;
+};
