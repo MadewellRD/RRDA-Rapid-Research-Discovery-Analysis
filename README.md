@@ -55,7 +55,7 @@ RRDA runs three concurrent loops:
 
 **2. Assessment loop** — signals that pass the domain filter are sent to the LLM for scoring. Each discovery receives a threat score (0–10), an opportunity score (0–10), and an intelligence classification: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or `NOISE`. HIGH and CRITICAL GitHub repositories are queued for deep analysis — the system clones the repo, counts lines of code by language, identifies architecture patterns and framework dependencies, and generates a competitive summary. The scheduler does this by itself every ten minutes, up to `DEEP_ANALYSIS_MAX_PER_RUN` repositories at a time (default 2) while `ENABLE_AUTO_ANALYSIS` is on (the default). A repository that fails three times, or failed in the last six hours, is skipped. It needs the worker image, which has git and a writable clones volume.
 
-**3. Innovation loop** — every 20 minutes the Innovation Agent pulls recent high-value discoveries, clusters them by theme using a cheap model, then runs a high-temperature creative synthesis pass using a more capable model. The agent is explicitly instructed to find **gaps** — things that don't exist yet but should — rather than copying what it sees. Proposals are deduplicated using pgvector cosine similarity before storage. When a proposal is accepted through the admin API or the console, the worker posts a notice to the configured chat channel and email within about five minutes.
+**3. Innovation loop** — every 20 minutes by default (`INNOVATION_CYCLE_MINUTES`, live) the Innovation Agent pulls recent HIGH, MEDIUM and CRITICAL discoveries and skips the cycle when fewer than three qualify. It clusters them by theme using a cheap model, then runs a high-temperature creative synthesis pass using a more capable model. The agent is explicitly instructed to find **gaps** — things that don't exist yet but should — rather than copying what it sees. Proposals are deduplicated using pgvector cosine similarity before storage, and every cycle is recorded with its outcome (proposed, too few signals, no concept, duplicate or failed). A new proposal is saved as `proposed` with the discoveries it was shown, and a Slack message announces it when a Slack webhook is configured. A person moves it through `in_review`, `accepted` and `archived` in the console or with `PATCH /api/v1/admin/proposals/:id`. When a proposal is accepted, the worker posts a notice to the configured chat channel and email within about five minutes.
 
 ---
 
@@ -280,26 +280,57 @@ All endpoints return JSON. Admin endpoints require `x-api-key: <API_KEY>` or `Au
 
 ### Public endpoints
 
+The full, machine-readable contract is `openapi.yaml` at the repository root. A running API serves it as Swagger UI at `/api/v1/docs`.
+
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/health` | Configuration check: the database answers `SELECT 1`, and the LLM is reported `ready` when `LLM_PROVIDER=bitnet` or `OPENAI_API_KEY` is set. It does not contact the LLM server and says nothing about the scheduler process. |
 | `GET` | `/api/v1/stats` | Counts by intelligence level, active jobs, last discovery timestamp |
-| `GET` | `/api/v1/discoveries` | Paginated discovery list. Query params: `page`, `limit` (max 100), `level`, `source`, `query` (title/description search) |
+| `GET` | `/api/v1/overview` | Console home aggregates: totals, window counts by level, status and source, a daily series, and the latest scan job per source. Query param: `days` |
+| `GET` | `/api/v1/discoveries` | Paginated discovery list. Query params: `page`, `limit` (max 100), `level`, `source`, `query` (title/description search), `status`, `mark`, `sort` (`discovered_at`, `threat`, `opportunity`), `dir` |
+| `GET` | `/api/v1/discoveries/plate` | Every scored discovery as one compact array per point, for the console map. Query params: `source`, `since`, `limit`, `includeArchived` |
 | `GET` | `/api/v1/discoveries/:id` | Single discovery with attached deep analysis if available |
 | `GET` | `/api/v1/reports/deep-analyses` | Most recent 20 deep analysis reports |
-| `GET` | `/api/v1/proposals` | Most recent 20 Innovation Agent proposals |
+| `GET` | `/api/v1/proposals` | Innovation Agent proposals, newest first, with the discoveries each was based on. Query params: `status`, `order`, `limit` (1 to 100, default 20) |
+| `GET` | `/api/v1/proposals/:id` | One proposal, the statuses it may move to now, and its recorded status history |
 | `GET` | `/api/v1/sources` | Scanner health: one entry per configured scanner with its schedule, last run time and outcome, and total and recent (7-day) discovery counts |
-| `GET` | `/api/v1/jobs` | Most recent 20 manual scan jobs |
+| `GET` | `/api/v1/jobs` | Most recent 20 manual scan jobs. Query params: `source`, `status`, `limit`, `before` |
+| `GET` | `/api/v1/jobs/:id` | One scan job |
 
 ### Admin endpoints
 
-Require `x-api-key` header. Return `401` if the key is wrong, `503` if `API_KEY` env var is not set.
+Require `x-api-key` header. Return `401` if the key is wrong, `503` if `API_KEY` env var is not set. Admin endpoints share a limit of 20 requests per minute per address.
 
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/v1/admin/scans` | Trigger a manual scan. Body: `{ "source": "<scanner id>" }`. Returns a job ID immediately; scan runs asynchronously. |
+| `PATCH` | `/api/v1/admin/discoveries/:id/archive` | Archive one discovery. One-way and idempotent. |
+| `POST` | `/api/v1/admin/discoveries/archive` | Archive up to 200 discoveries in one transaction. Body: `{ "ids": [...] }`. Ids already archived or missing are reported, not errors. |
+| `PUT` | `/api/v1/admin/discoveries/:id/mark` | Mark a discovery for review, with a note, or clear the mark. Every change is recorded. |
+| `PATCH` | `/api/v1/admin/proposals/:id` | Move a proposal through `proposed`, `in_review`, `accepted` and `archived`. A move outside that order is a `409` naming the allowed statuses. |
+| `GET` | `/api/v1/admin/events` | One feed of marks, archives, proposal changes, setting changes and agent cycles, newest first. Query params: `type`, `before`, `limit` |
+| `GET` | `/api/v1/admin/filter-drops` | Items the keyword filter dropped, one row per item with first and last dropped time and a count. Query params: `source`, `before`, `limit` |
+| `GET` | `/api/v1/admin/settings` | Every setting with its effective value and where it came from. Secrets are never returned. |
+| `PATCH` | `/api/v1/admin/settings` | Change settings. Body: flat `{ "KEY": value \| null }` object; `null` clears the saved value so the key falls back to the environment, then the default. Unknown or invalid keys reject the whole request with `422`. |
+| `GET` | `/api/v1/admin/settings/history` | Append-only record of setting changes. Query params: `key`, `limit` |
+| `POST` | `/api/v1/admin/llm/slots/:slot/test` | Send one tiny request to a model slot and report whether it answered. |
 | `GET` | `/api/v1/admin/config` | Read all 27 config keys. Secret values are masked as `••••••••`. Add `?reveal=1` to return plain values (use with care). |
 | `PATCH` | `/api/v1/admin/config` | Update one or more config keys. Body: flat key/value object. Values equal to `••••••••` are skipped. Returns `{ ok, updated[], skipped[] }`. |
+
+### Scanner management endpoints
+
+Admin key required, same limit as the admin endpoints. Scanners are rows in `scanner_configs`; a change takes effect within the scheduler's config poll interval, with no restart.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/scanners` | List scanner configurations with schedule, enabled flag, last run and last health check |
+| `GET` | `/api/v1/scanners/kinds` | The scanner kinds this build can run, each with a JSON Schema for its config |
+| `POST` | `/api/v1/scanners` | Create a scanner. The config is validated against its kind and defaults are applied. |
+| `GET` | `/api/v1/scanners/:id` | One scanner configuration |
+| `PUT` | `/api/v1/scanners/:id` | Update a scanner (config, schedule, `enabled`) |
+| `DELETE` | `/api/v1/scanners/:id` | Delete an operator-defined scanner. Built-in scanners cannot be deleted (`409`); disable them instead. |
+| `POST` | `/api/v1/scanners/test` | Dry-run an unsaved config: health check and one scan pass, up to 5 raw results, nothing stored |
+| `POST` | `/api/v1/scanners/:id/test` | Dry-run a saved scanner the same way |
 
 ### Example: trigger a GitHub scan
 

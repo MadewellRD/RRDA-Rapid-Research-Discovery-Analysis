@@ -48,7 +48,9 @@ TypeScript/Node.js ESM monorepo, v2.0.0.
 
 **Infra:** docker-compose (3 services), Dockerfile (single-stage, root user), deploy.sh (systemd, bare-metal).
 
-**DB:** PostgreSQL + pgvector. 10 tables. 28 config seeds. No migration tooling.
+**DB:** PostgreSQL + pgvector. 10 tables at the initial schema (9 after the `opportunities` drop; later migrations added more). 28 config seeds. No migration tooling.
+
+**Reserved tables (G-26, DEC-20261224-006):** `correlations` and `metrics` exist in the schema but no code reads or writes them. `correlations` is reserved for UPG-17. `metrics` was a candidate home for G-07 counters, which went to `scan_filter_drops` instead, so it stays reserved. `opportunities` was dropped by migration `1796340000000` (it had no reader or writer); a future opportunities feature gets a purpose-built table. Do not build on a reserved table without a record that gives it a reader and a writer.
 
 ## SDLC audit gate (Phase 3)
 

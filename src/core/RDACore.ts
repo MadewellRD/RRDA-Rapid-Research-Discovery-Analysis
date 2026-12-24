@@ -1,7 +1,6 @@
 import logger from '../logger.js';
 import dotenv from 'dotenv';
 import { Pool } from 'pg';
-import { GitHubScanner } from '../scanners/GitHubScanner.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
 import { getPool } from '../database/pool.js';
 import { createSlotClient, type SlotClient } from '../llm/client.js';
@@ -29,7 +28,6 @@ function clampText(value: unknown, max: number): string | null {
 export class RDACore {
   private pool: Pool;
   private llm: SlotClient;
-  private githubScanner: GitHubScanner;
 
   constructor() {
     // Shared database pool
@@ -37,9 +35,6 @@ export class RDACore {
 
     // LLM for intelligence analysis (OpenAI or BitNet)
     this.llm = createSlotClient('scoring');
-
-    // GitHub scanner
-    this.githubScanner = new GitHubScanner();
 
     logger.info('🤖 RRDA Core initialized');
   }
@@ -198,64 +193,10 @@ Respond with valid JSON (no markdown):
     return result.rows[0].id;
   }
 
-  async performFullScan(): Promise<void> {
-    logger.info('🚀 RDA Full Scan Starting...');
-    logger.info('='.repeat(60));
-
-    const keywords = [
-      'autonomous development',
-      'code generation',
-      'AI agents',
-      'legacy migration',
-      'COBOL modernization',
-    ];
-
-    const discoveries = await this.githubScanner.searchByKeywords(keywords, 100);
-    logger.info(`\n📊 Found ${discoveries.length} repositories to analyze\n`);
-
-    let criticalCount = 0;
-    let highCount = 0;
-
-    for (let i = 0; i < discoveries.length; i++) {
-      const discovery = discoveries[i];
-      logger.info(`\n[${i + 1}/${discoveries.length}] ${discovery.title}`);
-
-      try {
-        const assessment = await this.assessIntelligence(discovery);
-        const discoveryId = await this.storeDiscovery(discovery, assessment);
-
-        logger.info(`   📊 Level: ${assessment.level}`);
-        logger.info(`   ⚠️  Threat: ${assessment.threatScore}/10`);
-        logger.info(`   💡 Opportunity: ${assessment.opportunityScore}/10`);
-        logger.info(`   💾 Stored as ID: ${discoveryId}`);
-
-        if (assessment.level === 'CRITICAL') criticalCount++;
-        if (assessment.level === 'HIGH') highCount++;
-
-        await this.sleep(2000);
-
-      } catch (error: any) {
-        logger.error(`   ❌ Error: ${error.message}`);
-      }
-    }
-
-    logger.info('\n' + '='.repeat(60));
-    logger.info('🎯 RRDA Scan Complete!');
-    logger.info('='.repeat(60));
-    logger.info(`📊 Total Analyzed: ${discoveries.length}`);
-    logger.info(`🚨 Critical Threats: ${criticalCount}`);
-    logger.info(`⚠️  High Priority: ${highCount}`);
-    logger.info('='.repeat(60));
-  }
-
   private cleanJsonResponse(content: string): string {
     let cleaned = content.trim();
     cleaned = cleaned.replace(/^```(?:json)?\s*/i, '');
     cleaned = cleaned.replace(/\s*```\s*$/, '');
     return cleaned.trim();
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
   }
 }
