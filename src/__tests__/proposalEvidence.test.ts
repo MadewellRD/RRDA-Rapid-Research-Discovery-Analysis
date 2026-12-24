@@ -22,7 +22,7 @@ vi.mock('pg', () => {
 });
 
 vi.mock('../llm/client.js', () => ({
-  createLLMClient: () => ({ embeddings: { create: async () => { throw new Error('no embeddings'); } } }),
+  createSlotClient: () => ({ embeddings: { create: async () => { throw new Error('no embeddings'); } } }),
   getDefaultModel: () => 'm',
   getCreativeModel: () => 'm',
 }));
