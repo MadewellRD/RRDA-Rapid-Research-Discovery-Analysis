@@ -272,3 +272,9 @@ select.note-input { background: var(--c-ground-raise); padding: 4px 2px; }
   .shell .sf-fields { grid-template-columns: minmax(0, 1fr); }
   .shell .sf-kv-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* proposals */
+.proposals { padding-top: 28px; }
+.pr-main { max-width: 78ch; }
+.pr-filter { margin: 10px 0 22px; flex-wrap: wrap; }
+.pr-history { margin: -10px 0 18px; display: grid; gap: 8px; justify-items: start; }
