@@ -18,7 +18,7 @@ import logger from '../logger.js';
  */
 import { getPool } from '../database/pool.js';
 import { SlackNotifier } from '../notifiers/SlackNotifier.js';
-import { createLLMClient, getDefaultModel, getCreativeModel } from '../llm/client.js';
+import { createSlotClient, type SlotClient } from '../llm/client.js';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -76,17 +76,17 @@ export function evidenceFromClusters(clusters: DiscoveryCluster[]): Array<{ disc
 // ─── Agent ──────────────────────────────────────────────────────────
 
 export class InnovationAgent {
-  private llm: ReturnType<typeof createLLMClient>;
+  private clustering: SlotClient;
+  private synthesis: SlotClient;
+  private embeddings: SlotClient;
   private slack: SlackNotifier;
-  private model: string;
-  private creativeModel: string;
   private lastRunAt: Date | null = null;
 
   constructor() {
-    this.llm = createLLMClient();
+    this.clustering = createSlotClient('clustering');
+    this.synthesis = createSlotClient('synthesis');
+    this.embeddings = createSlotClient('embeddings');
     this.slack = new SlackNotifier();
-    this.model = getDefaultModel();
-    this.creativeModel = getCreativeModel();
   }
 
   // ─── Main Loop ──────────────────────────────────────────────────
@@ -231,8 +231,7 @@ export class InnovationAgent {
       `[${d.source}] ${d.title}: ${(d.description || d.summary || '').substring(0, 150)}`
     ).join('\n');
 
-    const response = await this.llm.chat.completions.create({
-      model: this.model,
+    const response = await this.clustering.chat.completions.create({
       temperature: 0.3,
       messages: [{
         role: 'system',
@@ -294,8 +293,7 @@ Return ONLY valid JSON — no markdown, no backticks:
       ? `\n\nAVOID these concepts (already proposed recently):\n${recentProposals.map(p => `- ${p.name}: ${p.concept}`).join('\n')}`
       : '';
 
-    const response = await this.llm.chat.completions.create({
-      model: this.creativeModel,
+    const response = await this.synthesis.chat.completions.create({
       temperature: 0.9, // High creativity
       messages: [{
         role: 'system',
@@ -369,8 +367,7 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
    */
   private async embedText(text: string): Promise<number[] | null> {
     try {
-      const response = await this.llm.embeddings.create({
-        model: 'text-embedding-3-small',
+      const response = await this.embeddings.embeddings.create({
         input: text,
       });
       return response.data[0].embedding;
@@ -418,8 +415,7 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
     if (result.rows.length === 0) return false;
 
     const existing = result.rows.map((r: any) => `${r.name}: ${r.concept}`).join('\n');
-    const response = await this.llm.chat.completions.create({
-      model: this.model,
+    const response = await this.clustering.chat.completions.create({
       temperature: 0,
       messages: [{
         role: 'system',

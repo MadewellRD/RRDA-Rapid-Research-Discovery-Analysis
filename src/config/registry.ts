@@ -21,6 +21,8 @@
  * any endpoint, and are reported as set or unset.
  */
 
+import { ENDPOINT_KEYS, SLOT_KEYS, SLOT_LABELS, SLOT_NAMES, type SlotName } from '../llm/slotKeys.js';
+
 export type SettingType = 'string' | 'int' | 'bool' | 'url' | 'email' | 'enum';
 export type ProcessName = 'api' | 'scheduler';
 export type ApplyMode = 'live' | 'restart' | 'env-only';
@@ -43,6 +45,37 @@ export interface SettingDefinition {
   /** Inclusive bounds for type int. */
   min?: number;
   max?: number;
+}
+
+/**
+ * G-11: one group of five settings per model slot. Unset fields inherit as
+ * documented on resolveSlot() in src/llm/slots.ts, so an unchanged .env keeps
+ * resolving to the endpoint and model it always did. The API key is a secret
+ * and, like every secret, applies on restart; the rest apply live.
+ */
+function endpointSettings(index: number): SettingDefinition[] {
+  const n = index + 1;
+  const keys = ENDPOINT_KEYS[index];
+  const group = `Models: endpoint ${n}`;
+  const where = `Slots choose it by this name. The name "default" is reserved for the provider settings above.`;
+  return [
+    { key: keys.NAME, label: `Endpoint ${n}: name`, readBy: ['api', 'scheduler'], group, description: `Name of model endpoint ${n}, for example laptop or openai. ${where} Unset: this endpoint is unused.`, type: 'string', apply: 'live', secret: false },
+    { key: keys.BASE_URL, label: `Endpoint ${n}: server URL`, readBy: ['api', 'scheduler'], group, description: `OpenAI-compatible base URL, for example http://127.0.0.1:8080/v1 for a local server or https://api.openai.com/v1.`, type: 'url', apply: 'live', secret: false },
+    { key: keys.API_KEY, label: `Endpoint ${n}: API key`, readBy: ['api', 'scheduler'], group, description: `API key for this server. Leave unset for a local server that needs none. The key is sent only to this endpoint's URL.`, type: 'string', apply: 'restart', secret: true },
+    { key: keys.CONCURRENCY, label: `Endpoint ${n}: concurrent calls`, readBy: ['api', 'scheduler'], group, description: `Most simultaneous calls to this server, across every slot that uses it. Unset: 1 for a private or loopback address (a single local model queues parallel calls and times out), 4 for any other.`, type: 'int', min: 1, max: 64, apply: 'live', secret: false },
+  ];
+}
+
+function slotSettings(slot: SlotName): SettingDefinition[] {
+  const label = SLOT_LABELS[slot];
+  const group = `Models: ${label}`;
+  const keys = SLOT_KEYS[slot];
+  const inherits = slot === 'scoring' ? 'Unset: the provider settings above (the endpoint named "default").' : 'Unset: the scoring slot\'s endpoint.';
+  return [
+    { key: keys.ENDPOINT, label: `${label}: endpoint`, readBy: ['api', 'scheduler'], group, description: `Name of the model endpoint ${label} calls. ${inherits}`, type: 'string', apply: 'live', secret: false },
+    { key: keys.MODEL, label: `${label}: model`, readBy: ['api', 'scheduler'], group, description: `Model name for ${label}. ${slot === 'embeddings' ? 'Unset: text-embedding-3-small.' : 'Unset: the model the provider settings chose for this task.'}`, type: 'string', apply: 'live', secret: false },
+    { key: keys.TIMEOUT_SECONDS, label: `${label}: timeout (seconds)`, readBy: ['api', 'scheduler'], group, description: `Request timeout for ${label}. A local model on modest hardware needs 600 to 1800; a hosted one 60. Unset: LLM_TIMEOUT_SECONDS, else 1800.`, type: 'int', min: 1, max: 86400, apply: 'live', secret: false },
+  ];
 }
 
 export const SETTINGS: readonly SettingDefinition[] = [
@@ -82,6 +115,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
   { key: 'API_KEY', label: 'Admin API key', readBy: ['api'], group: 'Security', description: 'Admin API key for the console and admin endpoints.', type: 'string', apply: 'env-only', secret: true },
   // API
   { key: 'CORS_ORIGINS', label: 'Allowed browser origins', readBy: ['api'], group: 'API', description: 'Comma-separated browser origins allowed to call the API. Environment only: it is a security control.', type: 'string', apply: 'env-only', secret: false },
+  // Model slots (G-11)
+  ...ENDPOINT_KEYS.flatMap((_, i) => endpointSettings(i)),
+  ...SLOT_NAMES.flatMap(slotSettings),
 ];
 
 const BY_KEY = new Map(SETTINGS.map((s) => [s.key, s]));

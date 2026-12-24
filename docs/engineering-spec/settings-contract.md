@@ -119,3 +119,13 @@ INNOVATION_CYCLE_MINUTES was retired because no code read it. The scheduler now 
 ## Addendum DEC-20261223-024: alert transport keys
 
 Three keys registered for G-02, all read by the scheduler through `getSetting`: `ALERT_CHAT` (live, enum `slack` or `teams`, default `slack`), `TEAMS_WEBHOOK_URL` (restart, secret, url) and `ALERT_MAX_PER_HOUR` (live, int 1 to 1000, default 10). `SLACK_WEBHOOK_URL` and the SMTP keys are unchanged. Email is independent of `ALERT_CHAT`.
+
+## Addendum DEC-20261223-027: model endpoints and slots
+
+Thirty-one keys. Named endpoints are defined once and chosen by name; slots are the tasks that call a model.
+
+Endpoints, four entries (n = 1 to 4), group `Models: endpoint n`, read by both processes: `LLM_ENDPOINT_n_NAME` (string, live), `LLM_ENDPOINT_n_BASE_URL` (url, live), `LLM_ENDPOINT_n_API_KEY` (secret, restart) and `LLM_ENDPOINT_n_CONCURRENCY` (int 1 to 64, live). Concurrency is the most simultaneous calls to that server across every slot that uses it. Unset: 1 for a private or loopback address, 4 for any other. The name `default` is reserved for the legacy provider settings and cannot be redefined. The registry has no structured or dynamic keys, so the pool is fixed at four entries.
+
+Slots, five (scoring, clustering, synthesis, deep analysis, embeddings), group `Models: <slot>`: `LLM_<SLOT>_ENDPOINT` (string, live; an endpoint name), `LLM_<SLOT>_MODEL` (string, live) and `LLM_<SLOT>_TIMEOUT_SECONDS` (int 1 to 86400, live), with `DEEP_ANALYSIS` for deep analysis. None has a registry default; resolution is in `src/llm/slots.ts`. An unset slot inherits the scoring slot's endpoint, model and timeout; an unset scoring slot uses the legacy provider settings (`LLM_PROVIDER`, `BITNET_*`, `OPENAI_API_KEY`, `INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, `LLM_TIMEOUT_SECONDS`) as the endpoint `default`, so an unchanged environment resolves as before.
+
+A key belongs to its endpoint and is never sent to another. `OPENAI_API_KEY` goes only to the `default` endpoint. A slot that names an endpoint that is not defined, or has no URL, fails closed with a message naming the setting; nothing is sent to a fallback server.

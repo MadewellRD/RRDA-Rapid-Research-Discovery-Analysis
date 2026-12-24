@@ -24,7 +24,7 @@ vi.mock('pg', () => {
 });
 
 vi.mock('../llm/client.js', () => ({
-  createLLMClient: () => ({
+  createSlotClient: () => ({
     embeddings: { create: async () => { throw new Error('no embeddings'); } },
     chat: {
       completions: {
