@@ -52,6 +52,10 @@ C-15 `GET /api/v1/admin/events?type=&before=&limit=` returns one feed over `disc
 
 `GET /api/v1/overview` gains `agent` (`cycles`, `byOutcome`, `lastCycle`) and `filter` (`dropped`, `bySource`) for the window. They are aggregates with no titles, so they stay public like the rest of the overview.
 
+## Addendum: stats by level and source families (G-24, G-14)
+
+Both ride inside this contract and are additive. `GET /api/v1/stats` gains `mediumDiscoveries`, `lowDiscoveries`, `noiseDiscoveries` and `unscoredDiscoveries`; no existing field is renamed, and the six level counts sum to `totalDiscoveries`. `GET /api/v1/discoveries/sources` returns `{ families: [{ family, count, sources: [{ source, count }] }] }`, largest first, public like the other aggregate reads. A scanner family is the part of a stored source name before its first underscore. The `source` parameter of `GET /api/v1/discoveries` and `GET /api/v1/discoveries/plate` matches the exact stored name or a family, with LIKE wildcards in the value escaped. Reddit is offered only while Reddit rows exist.
+
 ## Named gaps
 
 - There is no waiting-for-score state in the database today, so no endpoint reports one. The console shows it only when the assessment queue (UPG-08) provides it.

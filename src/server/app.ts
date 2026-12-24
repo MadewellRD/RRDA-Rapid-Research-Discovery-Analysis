@@ -27,6 +27,7 @@ import { createConsoleAdminRouter } from './consoleAdminRoutes.js';
 import { createEventsRouter } from './eventsRoutes.js';
 import { createProposalAdminRouter, createProposalReadRouter } from './proposalRoutes.js';
 import { DISCOVERY_STATUSES } from '../types/index.js';
+import { sourceFilter } from './sourceFamily.js';
 
 dotenv.config();
 
@@ -249,19 +250,25 @@ export function createApp(appDeps: AppDeps = {}) {
 
   app.get('/api/v1/stats', async (_req: Request, res: Response) => {
     const pool = getPool();
-    const [discoveries, critical, high, deepAnalyses, proposals, lastDiscovery] = await Promise.all([
-      pool.query('SELECT COUNT(*)::int AS count FROM discoveries'),
-      pool.query(`SELECT COUNT(*)::int AS count FROM discoveries WHERE intelligence_level = 'CRITICAL'`),
-      pool.query(`SELECT COUNT(*)::int AS count FROM discoveries WHERE intelligence_level = 'HIGH'`),
+    const [byLevel, deepAnalyses, proposals, lastDiscovery] = await Promise.all([
+      pool.query(`SELECT COALESCE(intelligence_level, 'UNSCORED') AS level, COUNT(*)::int AS count FROM discoveries GROUP BY 1`),
       pool.query('SELECT COUNT(*)::int AS count FROM deep_analyses'),
       pool.query('SELECT COUNT(*)::int AS count FROM innovation_proposals'),
       pool.query('SELECT MAX(discovered_at) AS last_discovery_at FROM discoveries'),
     ]);
 
+    // Counts by level. A row with no classification is counted as unscored and never given a level.
+    const levels: Record<string, number> = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, NOISE: 0, UNSCORED: 0 };
+    for (const row of byLevel.rows) levels[String(row.level)] = (levels[String(row.level)] ?? 0) + Number(row.count);
+
     res.json({
-      totalDiscoveries: discoveries.rows[0]?.count || 0,
-      criticalDiscoveries: critical.rows[0]?.count || 0,
-      highPriorityDiscoveries: high.rows[0]?.count || 0,
+      totalDiscoveries: Object.values(levels).reduce((sum, n) => sum + n, 0),
+      criticalDiscoveries: levels.CRITICAL,
+      highPriorityDiscoveries: levels.HIGH,
+      mediumDiscoveries: levels.MEDIUM,
+      lowDiscoveries: levels.LOW,
+      noiseDiscoveries: levels.NOISE,
+      unscoredDiscoveries: levels.UNSCORED,
       deepAnalyses: deepAnalyses.rows[0]?.count || 0,
       proposals: proposals.rows[0]?.count || 0,
       lastDiscoveryAt: lastDiscovery.rows[0]?.last_discovery_at || null,
@@ -286,8 +293,7 @@ export function createApp(appDeps: AppDeps = {}) {
       where.push(`intelligence_level = $${params.length}`);
     }
     if (req.query.source) {
-      params.push(String(req.query.source));
-      where.push(`source = $${params.length}`);
+      where.push(sourceFilter(String(req.query.source), params));
     }
     if (req.query.query) {
       params.push(`%${String(req.query.query)}%`);

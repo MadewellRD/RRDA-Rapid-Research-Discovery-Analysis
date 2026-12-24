@@ -358,6 +358,8 @@ function OverviewView({ apiKey }: { apiKey: string }) {
 
 // ─── Intelligence view ────────────────────────────────────────────────────────
 
+type SourceFamily = { family: string; count: number; sources: Array<{ source: string; count: number }> };
+
 export function IntelligenceView({ apiKey: _apiKey }: { apiKey: string }) {
   const [discoveries, setDiscoveries] = useState<Discovery[]>([]);
   const [total, setTotal] = useState(0);
@@ -365,9 +367,19 @@ export function IntelligenceView({ apiKey: _apiKey }: { apiKey: string }) {
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState('');
   const [source, setSource] = useState('');
+  // The sources that hold rows, by scanner family. Null until read, and when the server cannot list them.
+  const [families, setFamilies] = useState<SourceFamily[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const limit = 20;
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchJson<{ families?: SourceFamily[] }>('/api/v1/discoveries/sources')
+      .then((r) => { if (!cancelled && Array.isArray(r.families)) setFamilies(r.families); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
 
   const path = useMemo(() => {
     const p = new URLSearchParams({ limit: String(limit), page: String(page) });
@@ -408,12 +420,26 @@ export function IntelligenceView({ apiKey: _apiKey }: { apiKey: string }) {
             <option value="medium">Medium</option>
             <option value="low">Low</option>
           </select>
-          <select className="filter-select" value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }}>
+          <select
+            className="filter-select"
+            aria-label="Source"
+            title={families === null ? 'The server could not list its sources' : undefined}
+            value={source}
+            onChange={(e) => { setSource(e.target.value); setPage(1); }}
+          >
             <option value="">All sources</option>
-            <option value="github">github</option>
-            <option value="hackernews">hackernews</option>
-            <option value="reddit">reddit</option>
-            <option value="arxiv">arxiv</option>
+            {(families ?? []).map((f) =>
+              f.sources.length > 1 ? (
+                <optgroup key={f.family} label={`${f.family} (${f.count})`}>
+                  <option value={f.family}>All {f.family}</option>
+                  {f.sources.map((x) => (
+                    <option key={x.source} value={x.source}>{x.source} ({x.count})</option>
+                  ))}
+                </optgroup>
+              ) : (
+                <option key={f.family} value={f.sources[0]?.source ?? f.family}>{f.sources[0]?.source ?? f.family} ({f.count})</option>
+              )
+            )}
           </select>
         </div>
 
