@@ -29,6 +29,8 @@ describe('alert delivery record (G-17)', () => {
       SMTP_USER: '',
       SMTP_PASSWORD: '',
       ALERT_EMAIL: 'ops@example.org',
+      ALERT_CHAT: '',
+      ALERT_MAX_PER_HOUR: '',
     };
   });
 
@@ -105,7 +107,51 @@ describe('alert delivery record (G-17)', () => {
 
     mockQuery.mockClear();
     await orch.processDiscovery(discovery, { ...critical, level: 'LOW' });
-    expect(lastAlertRow()).toMatchObject({ channel: 'none', delivered: false });
+    expect(mockQuery.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO alerts'))).toBe(false);
+  });
+
+  it('G-02: ALERT_CHAT=teams sends to Teams instead of Slack and records channel teams', async () => {
+    process.env.ALERT_CHAT = 'teams';
+    const slack = { sendCriticalAlert: vi.fn() };
+    const teams = { sendCriticalAlert: vi.fn().mockResolvedValue('sent') };
+    const orch = (await orchestrator(slack, { sendCriticalAlert: vi.fn().mockResolvedValue('skipped') })) as unknown as Record<string, unknown>;
+    orch.teams = teams;
+    await (orch as unknown as { processDiscovery: (d: unknown, a: unknown) => Promise<void> }).processDiscovery(discovery, critical);
+    expect(slack.sendCriticalAlert).not.toHaveBeenCalled();
+    expect(teams.sendCriticalAlert).toHaveBeenCalledTimes(1);
+    expect(lastAlertRow()).toMatchObject({ channel: 'teams', delivered: true });
+  });
+
+  it('G-02: a discovery that already has an alert row is not alerted again', async () => {
+    mockQuery.mockImplementation(async (sql: string) =>
+      String(sql).includes('SELECT 1 FROM alerts') ? { rows: [{ '?column?': 1 }], rowCount: 1 } : { rows: [] }
+    );
+    const slack = { sendCriticalAlert: vi.fn().mockResolvedValue('sent') };
+    const orch = await orchestrator(slack, { sendCriticalAlert: vi.fn().mockResolvedValue('sent') });
+    await orch.processDiscovery(discovery, critical);
+    expect(slack.sendCriticalAlert).not.toHaveBeenCalled();
+    expect(mockQuery.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO alerts'))).toBe(false);
+  });
+
+  it('G-02: past ALERT_MAX_PER_HOUR the alert is suppressed, recorded as not delivered, and not sent', async () => {
+    process.env.ALERT_MAX_PER_HOUR = '3';
+    mockQuery.mockImplementation(async (sql: string) =>
+      String(sql).includes('COUNT(*)') ? { rows: [{ count: 3 }] } : { rows: [], rowCount: 0 }
+    );
+    const slack = { sendCriticalAlert: vi.fn().mockResolvedValue('sent') };
+    const orch = await orchestrator(slack, { sendCriticalAlert: vi.fn().mockResolvedValue('sent') });
+    await orch.processDiscovery(discovery, critical);
+    expect(slack.sendCriticalAlert).not.toHaveBeenCalled();
+    const row = lastAlertRow();
+    expect(row).toMatchObject({ channel: 'none', delivered: false });
+    expect(row.metadata.delivery.slack).toEqual({ outcome: 'skipped', error: 'rate limit of 3 alerts per hour reached' });
+
+    mockQuery.mockClear();
+    mockQuery.mockImplementation(async (sql: string) =>
+      String(sql).includes('COUNT(*)') ? { rows: [{ count: 2 }] } : { rows: [], rowCount: 0 }
+    );
+    await orch.processDiscovery({ ...discovery, id: 6 }, critical);
+    expect(slack.sendCriticalAlert).toHaveBeenCalledTimes(1);
   });
 
   it('daily digest: throws when every attempted channel failed, still writes the row', async () => {
@@ -170,5 +216,54 @@ describe('notifiers report what they did (G-17)', () => {
     const html = sendMail.mock.calls[0][0].html as string;
     expect(html).not.toMatch(/cost savings/i);
     expect(html).not.toContain('$0');
+  });
+});
+
+describe('Teams transport (G-02)', () => {
+  const ORIGINAL_ENV = { ...process.env };
+  beforeEach(() => {
+    vi.resetModules();
+    process.env = { ...ORIGINAL_ENV, DATABASE_URL: 'postgres://test:test@localhost:5432/test', TEAMS_WEBHOOK_URL: '' };
+  });
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+    vi.unstubAllGlobals();
+  });
+
+  it('is skipped when no webhook is configured', async () => {
+    const { TeamsNotifier } = await import('../notifiers/TeamsNotifier.js');
+    const teams = new TeamsNotifier();
+    expect(await teams.sendCriticalAlert(discovery)).toBe('skipped');
+    expect(await teams.testConnection()).toBe(false);
+  });
+
+  it('posts an Adaptive Card in the Workflows envelope and throws on a non-2xx answer', async () => {
+    const { TeamsNotifier } = await import('../notifiers/TeamsNotifier.js');
+    const teams = new TeamsNotifier('https://example.test/workflows/abc');
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, status: 202 }).mockResolvedValueOnce({ ok: false, status: 400 });
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await teams.sendHighPriorityAlert(discovery, critical)).toBe('sent');
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(sent.type).toBe('message');
+    expect(sent.attachments[0].contentType).toBe('application/vnd.microsoft.card.adaptive');
+    expect(sent.attachments[0].content.type).toBe('AdaptiveCard');
+    expect(sent.attachments[0].content.actions[0]).toMatchObject({ type: 'Action.OpenUrl', url: discovery.url });
+    expect(JSON.stringify(sent)).toContain(discovery.title);
+    await expect(teams.sendCriticalAlert(discovery)).rejects.toThrow('Teams API error: 400');
+  });
+
+  it('digest and weekly report render without a link action and stay under the 28 KB limit', async () => {
+    const { TeamsNotifier } = await import('../notifiers/TeamsNotifier.js');
+    const teams = new TeamsNotifier('https://example.test/workflows/abc');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 202 });
+    vi.stubGlobal('fetch', fetchMock);
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...discovery, id: i, title: 'T'.repeat(3000) }));
+    await teams.sendDailyDigest({ totalDiscoveries: 30, critical: 1, high: 2, topDiscoveries: many });
+    await teams.sendWeeklyReport({ weekStart: new Date('2026-12-14'), weekEnd: new Date('2026-12-20'), totalDiscoveries: 30, critical: 1, high: 2, topThreats: many, topOpportunities: many, trends: ['x'.repeat(5000)] });
+    for (const call of fetchMock.mock.calls) {
+      const body = call[1].body as string;
+      expect(Buffer.byteLength(body)).toBeLessThan(28 * 1024);
+      expect(JSON.parse(body).attachments[0].content.actions).toBeUndefined();
+    }
   });
 });

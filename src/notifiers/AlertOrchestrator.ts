@@ -1,6 +1,8 @@
 import logger from '../logger.js';
 import { getSetting } from '../config/settings.js';
 import { SlackNotifier } from './SlackNotifier.js';
+import { TeamsNotifier } from './TeamsNotifier.js';
+import type { ChatName, ChatNotifier } from './ChatNotifier.js';
 import { EmailNotifier } from './EmailNotifier.js';
 import { ReportGenerator } from './ReportGenerator.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
@@ -8,14 +10,19 @@ import { getPool } from '../database/pool.js';
 import { Pool } from 'pg';
 import type { DeliveryReport } from './delivery.js';
 
+/** G-02: default cap on real-time alerts sent per rolling hour (ALERT_MAX_PER_HOUR). */
+export const DEFAULT_ALERT_MAX_PER_HOUR = 10;
+
 export class AlertOrchestrator {
-  private slack: SlackNotifier;
+  private slack: ChatNotifier;
+  private teams: ChatNotifier;
   private email: EmailNotifier;
   private reports: ReportGenerator;
   private pool: Pool;
 
   constructor() {
     this.slack = new SlackNotifier();
+    this.teams = new TeamsNotifier();
     this.email = new EmailNotifier();
     this.reports = new ReportGenerator();
     this.pool = getPool();
@@ -24,14 +31,57 @@ export class AlertOrchestrator {
   }
 
   /**
-   * Process new discovery and send appropriate alerts
+   * G-02: the team chat product alerts go to, chosen live by ALERT_CHAT. The
+   * delivery record names it (`slack` or `teams`), and email is independent.
+   */
+  private get chat(): { name: ChatName; notifier: ChatNotifier } {
+    return getSetting('ALERT_CHAT') === 'teams'
+      ? { name: 'teams', notifier: this.teams }
+      : { name: 'slack', notifier: this.slack };
+  }
+
+  /**
+   * Real-time alert for one newly stored discovery (G-02). Only CRITICAL and
+   * HIGH alert. Guards: a discovery alerts once (an `alerts` row for it already
+   * exists), and at most ALERT_MAX_PER_HOUR alerts are sent per rolling hour so
+   * a local model scoring a backlog cannot flood the channel. A suppressed alert
+   * is still recorded, as not delivered, and stays in the daily digest.
    */
   async processDiscovery(discovery: Discovery, assessment: IntelligenceLevel): Promise<void> {
+    if (assessment.level !== 'CRITICAL' && assessment.level !== 'HIGH') return;
+
+    if (discovery.id) {
+      const existing = await this.pool.query(
+        `SELECT 1 FROM alerts WHERE alert_type = 'discovery' AND discovery_id = $1 LIMIT 1`,
+        [discovery.id]
+      );
+      if ((existing.rowCount ?? existing.rows.length) > 0) {
+        logger.info(`Alert for discovery ${discovery.id} already recorded, not sending again`);
+        return;
+      }
+    }
+
+    const cap = this.maxPerHour();
+    const sentLastHour = await this.pool.query(
+      `SELECT COUNT(*)::int AS count FROM alerts
+        WHERE alert_type = 'discovery' AND delivered = TRUE AND sent_at > NOW() - INTERVAL '1 hour'`
+    );
+    if ((sentLastHour.rows[0]?.count ?? 0) >= cap) {
+      logger.warn(`Alert rate limit reached (${cap} per hour): "${discovery.title}" not sent, it stays in the daily digest`);
+      await this.logAlert(
+        'discovery',
+        discovery.id || null,
+        { level: assessment.level, threatScore: assessment.threatScore },
+        { [this.chat.name]: { outcome: 'skipped', error: `rate limit of ${cap} alerts per hour reached` } }
+      );
+      return;
+    }
+
     // Send alerts based on intelligence level, then record what each channel did.
     let delivery: DeliveryReport = {};
     if (assessment.level === 'CRITICAL') {
       delivery = await this.sendCriticalAlert(discovery, assessment);
-    } else if (assessment.level === 'HIGH') {
+    } else {
       delivery = await this.sendHighPriorityAlert(discovery, assessment);
     }
 
@@ -69,7 +119,8 @@ export class AlertOrchestrator {
     logger.info(`🚨 Sending CRITICAL alert for: ${discovery.title}`);
 
     const report: DeliveryReport = {};
-    await this.deliver(report, 'slack', () => this.slack.sendCriticalAlert(discovery));
+    const { name, notifier } = this.chat;
+    await this.deliver(report, name, () => notifier.sendCriticalAlert(discovery));
     await this.deliver(report, 'email', () => this.email.sendCriticalAlert(discovery, assessment));
 
     logger.info(`Critical alert delivery: ${describeDelivery(report)}`);
@@ -84,7 +135,8 @@ export class AlertOrchestrator {
 
     // Email is batched in the daily digest
     const report: DeliveryReport = {};
-    await this.deliver(report, 'slack', () => this.slack.sendHighPriorityAlert(discovery, assessment));
+    const { name, notifier } = this.chat;
+    await this.deliver(report, name, () => notifier.sendHighPriorityAlert(discovery, assessment));
 
     logger.info(`High priority alert delivery: ${describeDelivery(report)}`);
     return report;
@@ -104,8 +156,9 @@ export class AlertOrchestrator {
     }
 
     const delivery: DeliveryReport = {};
-    await this.deliver(delivery, 'slack', () =>
-      this.slack.sendDailyDigest({
+    const chat = this.chat;
+    await this.deliver(delivery, chat.name, () =>
+      chat.notifier.sendDailyDigest({
         totalDiscoveries: stats.totalDiscoveries,
         critical: stats.critical,
         high: stats.high,
@@ -128,7 +181,8 @@ export class AlertOrchestrator {
     const report = await this.reports.generateWeeklyReport();
 
     const delivery: DeliveryReport = {};
-    await this.deliver(delivery, 'slack', () => this.slack.sendWeeklyReport(report));
+    const chat = this.chat;
+    await this.deliver(delivery, chat.name, () => chat.notifier.sendWeeklyReport(report));
     await this.deliver(delivery, 'email', () => this.email.sendWeeklyReport(report));
 
     await this.logAlert('weekly_report', null, report, delivery);
@@ -142,10 +196,11 @@ export class AlertOrchestrator {
   async testAllChannels(): Promise<void> {
     logger.info('🧪 Testing notification channels...\n');
 
-    // Test Slack
-    logger.info('Testing Slack...');
-    const slackOk = await this.slack.testConnection();
-    logger.info(slackOk ? '✅ Slack working' : '❌ Slack failed');
+    // Test the configured chat product
+    const { name, notifier } = this.chat;
+    logger.info(`Testing ${name}...`);
+    const slackOk = await notifier.testConnection();
+    logger.info(slackOk ? `✅ ${name} working` : `❌ ${name} failed`);
 
     // Test Email
     logger.info('\nTesting Email...');
@@ -184,6 +239,11 @@ export class AlertOrchestrator {
     } catch (error) {
       logger.error(`Failed to log alert: ${error}`);
     }
+  }
+
+  private maxPerHour(): number {
+    const parsed = Number.parseInt(getSetting('ALERT_MAX_PER_HOUR') ?? '', 10);
+    return Number.isInteger(parsed) && parsed >= 1 ? parsed : DEFAULT_ALERT_MAX_PER_HOUR;
   }
 
   // No more close() — pool lifecycle owned by database/pool.ts

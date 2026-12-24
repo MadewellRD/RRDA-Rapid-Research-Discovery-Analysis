@@ -115,3 +115,7 @@ A future rotation job must: open every `config_overrides.enc` row with the key v
 ## Addendum DEC-20261223-023: INNOVATION_CYCLE_MINUTES re-registered
 
 INNOVATION_CYCLE_MINUTES was retired because no code read it. The scheduler now reads it (`currentInnovationMinutes()` in `InnovationScheduler.ts`) and re-registers its innovation cron task within one config poll interval of a change, so it is registered as `live`, group Scheduling, type `enum`, default `20`. The enum is the set of intervals a cron expression can express exactly: 5, 10, 15, 20, 30, 60, 120, 180, 360, 720 and 1440 minutes. A value outside it falls back to 20.
+
+## Addendum DEC-20261223-024: alert transport keys
+
+Three keys registered for G-02, all read by the scheduler through `getSetting`: `ALERT_CHAT` (live, enum `slack` or `teams`, default `slack`), `TEAMS_WEBHOOK_URL` (restart, secret, url) and `ALERT_MAX_PER_HOUR` (live, int 1 to 1000, default 10). `SLACK_WEBHOOK_URL` and the SMTP keys are unchanged. Email is independent of `ALERT_CHAT`.

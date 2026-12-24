@@ -24,6 +24,9 @@ x-worker-environment: &worker-environment
   EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-RRDA Intelligence}
   ALERT_EMAIL: ${ALERT_EMAIL:-}
   SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+  TEAMS_WEBHOOK_URL: ${TEAMS_WEBHOOK_URL:-}
+  ALERT_CHAT: ${ALERT_CHAT:-slack}
+  ALERT_MAX_PER_HOUR: ${ALERT_MAX_PER_HOUR:-10}
   # Fixed: this is where the clones volume is mounted in the worker image.
   CLONES_DIRECTORY: /app/clones
   MAX_CLONE_SIZE_MB: ${MAX_CLONE_SIZE_MB:-500}

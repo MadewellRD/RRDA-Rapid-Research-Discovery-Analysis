@@ -40,7 +40,7 @@ function harness(records: ScannerConfigRecord[], existing: Array<{ source: strin
     registry,
     core,
     innovation: { run: vi.fn(async () => null) },
-    alerts: { sendDailyDigest: vi.fn(async () => undefined), sendWeeklyReport: vi.fn(async () => undefined) },
+    alerts: { sendDailyDigest: vi.fn(async () => undefined), sendWeeklyReport: vi.fn(async () => undefined), processDiscovery: vi.fn(async () => undefined) },
     pool: { query } as never,
     schedule: vi.fn((expression: string, fn: () => void, options: { timezone: string }) => {
       expect(options.timezone).toBe(TIMEZONE);
@@ -104,6 +104,24 @@ describe('InnovationScheduler config sourced from the database (UPG-02)', () => 
     tasks.find((t) => t.expression === '0 * * * *')!.fn();
     await vi.waitFor(() => expect(core.storeDiscovery).toHaveBeenCalledTimes(1));
     expect(core.assessIntelligence).toHaveBeenCalledWith(discoveries[0]);
+  });
+
+  it('G-02: a stored discovery is handed to the alert path with its stored id, and a failing alert does not stop the scan', async () => {
+    const h = harness([hackerNewsDefaultRecord]);
+    await h.scheduler.start({ runInitial: false });
+    const processDiscovery = h.deps.alerts!.processDiscovery as ReturnType<typeof vi.fn>;
+    processDiscovery.mockRejectedValueOnce(new Error('slack down'));
+    h.core.storeDiscovery.mockResolvedValueOnce(41).mockResolvedValueOnce(42);
+    vi.spyOn(h.registry.get('hackernews')!, 'scan').mockResolvedValue([
+      { source: 'hackernews', url: 'https://x/ai-one', title: 'AI agent one' },
+      { source: 'hackernews', url: 'https://x/ai-two', title: 'AI agent two' },
+    ]);
+    await h.scheduler.runScanner('hackernews');
+    expect(h.core.storeDiscovery).toHaveBeenCalledTimes(2);
+    expect(processDiscovery).toHaveBeenCalledTimes(2);
+    expect(processDiscovery.mock.calls[0][0]).toMatchObject({ id: 41, url: 'https://x/ai-one' });
+    expect(processDiscovery.mock.calls[1][0]).toMatchObject({ id: 42 });
+    expect(processDiscovery.mock.calls[1][1]).toMatchObject({ level: 'HIGH' });
   });
 
   it('dedups on each discovery own source (audit UA-02): stored hackernews_show and arxiv_category rows are not re-assessed', async () => {
