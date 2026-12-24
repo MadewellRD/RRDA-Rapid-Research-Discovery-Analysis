@@ -33,6 +33,22 @@ x-worker-environment: &worker-environment
   CLONE_RETENTION_HOURS: ${CLONE_RETENTION_HOURS:-4}
   ENABLE_AUTO_ANALYSIS: ${ENABLE_AUTO_ANALYSIS:-true}
   DEEP_ANALYSIS_MAX_PER_RUN: ${DEEP_ANALYSIS_MAX_PER_RUN:-2}
+  # G-08: every other documented environment setting the worker reads. An empty
+  # value means "use the code default", the same as not setting it. The
+  # compose test (composeEnv.test.ts) fails if .env.example documents a name
+  # that no process here receives.
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-}
+  INNOVATION_MODEL: ${INNOVATION_MODEL:-}
+  INNOVATION_CREATIVE_MODEL: ${INNOVATION_CREATIVE_MODEL:-}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SCANNER_CONFIG_POLL_MS: ${SCANNER_CONFIG_POLL_MS:-}
+  SCHEDULER_SHUTDOWN_GRACE_MS: ${SCHEDULER_SHUTDOWN_GRACE_MS:-}
+  SCANNER_PRIVATE_HOST_ALLOWLIST: ${SCANNER_PRIVATE_HOST_ALLOWLIST:-}
+  NODE_ENV: ${NODE_ENV:-}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  # A Generic API scanner header that references ${env:NAME} needs NAME here
+  # and in the api service below; add one line per variable, for example:
+  # ACME_API_TOKEN: ${ACME_API_TOKEN:-}
 
 services:
   postgres:
@@ -89,6 +105,15 @@ services:
       GITHUB_TOKEN_2: ${GITHUB_TOKEN_2:-}
       GITHUB_USERNAME_1: ${GITHUB_USERNAME_1:-}
       GITHUB_USERNAME_2: ${GITHUB_USERNAME_2:-}
+      # G-08: the documented environment settings the API reads.
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-}
+      INNOVATION_MODEL: ${INNOVATION_MODEL:-}
+      INNOVATION_CREATIVE_MODEL: ${INNOVATION_CREATIVE_MODEL:-}
+      SCANNER_TEST_TIMEOUT_MS: ${SCANNER_TEST_TIMEOUT_MS:-}
+      SCANNER_PRIVATE_HOST_ALLOWLIST: ${SCANNER_PRIVATE_HOST_ALLOWLIST:-}
+      NODE_ENV: ${NODE_ENV:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # ACME_API_TOKEN: ${ACME_API_TOKEN:-}
     ports:
       - "4000:4000"
     healthcheck:

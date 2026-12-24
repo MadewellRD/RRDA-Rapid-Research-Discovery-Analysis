@@ -9,6 +9,8 @@ import { getCreativeModel, getDefaultModel, getProvider } from '../llm/client.js
 import { describeSlots } from '../llm/slots.js';
 import { getPool, closePool } from '../database/pool.js';
 import { Discovery, IntelligenceLevel } from '../types/index.js';
+import { isRelevant } from '../core/domainFilter.js';
+import { recordFilterDrops } from '../core/filterDrops.js';
 import { DEFAULT_SCANNER_CONFIG_POLL_MS, ScannerRegistry } from '../scanners/ScannerRegistry.js';
 import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
 import { ScannerConfigRecord, ScannerPlugin } from '../scanners/ScannerPlugin.js';
@@ -67,42 +69,8 @@ export function currentInnovationMinutes(): number {
 
 export const TIMEZONE = 'America/Los_Angeles';
 
-// ─── Domain Relevance Filter ────────────────────────────────
-const DOMAIN_KEYWORDS = [
-  // Core
-  'ai', 'agent', 'llm', 'automation', 'devtools', 'developer tool',
-  'code generation', 'codegen', 'software development', 'sdlc', 'ci/cd',
-  'autonomous', 'orchestration', 'pipeline', 'workflow',
-  // Adjacent
-  'api', 'saas', 'platform', 'infrastructure', 'testing', 'test framework',
-  'deployment', 'monitoring', 'observability', 'debugging', 'profiling',
-  'microservice', 'serverless', 'low-code', 'no-code', 'scaffold',
-  // AI/ML
-  'machine learning', 'deep learning', 'transformer', 'neural',
-  'fine-tuning', 'fine tuning', 'prompt engineering', 'rag', 'embedding',
-  'multi-agent', 'multiagent', 'mcp', 'model context protocol',
-  'openai', 'anthropic', 'claude', 'gpt', 'langchain', 'llamaindex',
-  // Enterprise
-  'governance', 'compliance', 'security', 'audit', 'vulnerability',
-  'quality assurance', 'code review', 'static analysis', 'linting',
-  // Dev ecosystem
-  'typescript', 'javascript', 'python', 'rust', 'golang', 'node',
-  'react', 'nextjs', 'express', 'fastapi', 'django',
-  'docker', 'kubernetes', 'terraform', 'github action',
-  'database', 'postgres', 'redis', 'graphql', 'rest api', 'grpc',
-  'open source', 'cli', 'sdk', 'framework', 'library',
-];
-
-export function isRelevant(discovery: { title: string; description?: string; metadata?: any }): boolean {
-  const text = [
-    discovery.title || '',
-    discovery.description || '',
-    ...(discovery.metadata?.tags || []),
-    ...(discovery.metadata?.keywords || []),
-  ].join(' ').toLowerCase();
-
-  return DOMAIN_KEYWORDS.some(kw => text.includes(kw));
-}
+// Domain relevance filter: shared with the API and CLI scan paths (G-06), see core/domainFilter.ts.
+export { isRelevant } from '../core/domainFilter.js';
 
 export interface SchedulerDeps {
   registry: ScannerRegistry;
@@ -458,7 +426,7 @@ export class InnovationScheduler {
     for (const d of discoveries) (isRelevant(d) ? relevant : dropped).push(d);
     if (dropped.length > 0) {
       logger.info(`[SCAN] [${scannerId}] filtered ${dropped.length}/${discoveries.length} off-topic, ${relevant.length} relevant`);
-      await this.recordFilterDrops(scannerId, dropped);
+      await recordFilterDrops(this.deps.pool, scannerId, dropped);
     }
 
     for (const discovery of relevant) {
@@ -503,32 +471,6 @@ export class InnovationScheduler {
       } catch (err) {
         logger.error(`[SCAN] [${scannerId}] pipeline error "${discovery.title}": ${err instanceof Error ? err.message : String(err)}`);
       }
-    }
-  }
-
-  /**
-   * Record what the keyword filter dropped, one row per distinct item (source
-   * and url), counting repeats. A failure here is logged and never stops the
-   * scan: the filter's behaviour does not depend on being recorded.
-   */
-  private async recordFilterDrops(scannerId: string, dropped: Discovery[]): Promise<void> {
-    const byKey = new Map<string, Discovery>();
-    for (const d of dropped) byKey.set(`${d.source}\u0000${d.url}`, d);
-    const items = [...byKey.values()];
-    try {
-      await this.deps.pool.query(
-        `INSERT INTO scan_filter_drops (source, url_md5, url, title, scanner_id)
-         SELECT x.source, md5(x.url), x.url, left(x.title, 300), $4::text
-         FROM unnest($1::text[], $2::text[], $3::text[]) AS x(source, url, title)
-         ON CONFLICT (source, url_md5) DO UPDATE
-           SET last_dropped_at = NOW(),
-               drop_count = scan_filter_drops.drop_count + 1,
-               title = EXCLUDED.title,
-               scanner_id = EXCLUDED.scanner_id`,
-        [items.map((d) => d.source.slice(0, 100)), items.map((d) => d.url), items.map((d) => d.title ?? ''), scannerId.slice(0, 100)]
-      );
-    } catch (err) {
-      logger.error(`[SCAN] [${scannerId}] could not record ${items.length} filtered items: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

@@ -15,6 +15,8 @@ import { createScanner } from '../scanners/ScannerFactory.js';
 import { ScannerConfigStore } from '../scanners/ScannerConfigStore.js';
 import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { Discovery } from '../types/index.js';
+import { filterRelevant } from '../core/domainFilter.js';
+import { recordFilterDrops } from '../core/filterDrops.js';
 import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
 import { createSettingsRouter } from './settingsRoutes.js';
 import { createLlmRouter } from './llmRoutes.js';
@@ -119,8 +121,15 @@ async function runScan(record: ScannerConfigRecord, jobId: string): Promise<void
     const core = new RDACore();
     discoveries = await createScanner(record).scan();
 
+    // G-06: the same domain filter the scheduler applies, before any LLM call.
+    const { relevant, dropped, filtered } = filterRelevant(discoveries);
+    if (filtered > 0) {
+      logger.info(`[API] [${source}] filtered ${filtered}/${discoveries.length} off-topic, ${relevant.length} relevant`);
+      await recordFilterDrops(getPool(), source, dropped);
+    }
+
     let storedCount = 0;
-    for (const discovery of discoveries) {
+    for (const discovery of relevant) {
       try {
         const assessment = await core.assessIntelligence(discovery);
         await core.storeDiscovery(discovery, assessment);

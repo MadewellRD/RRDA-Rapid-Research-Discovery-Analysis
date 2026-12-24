@@ -15,9 +15,11 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { RDACore } from '../core/RDACore.js';
-import { closePool } from '../database/pool.js';
+import { closePool, getPool } from '../database/pool.js';
 import { Discovery } from '../types/index.js';
 import { createScanner } from './ScannerFactory.js';
+import { filterRelevant } from '../core/domainFilter.js';
+import { recordFilterDrops } from '../core/filterDrops.js';
 import { ScannerConfigStore } from './ScannerConfigStore.js';
 
 const ALIASES: Record<string, string> = { hn: 'hackernews' };
@@ -50,10 +52,16 @@ async function run() {
     discoveries.push(...results);
   }
 
-  logger.info(`Assessing ${discoveries.length} discoveries...`);
+  // G-06: same domain filter as the scheduler, applied before any LLM call.
+  const { relevant, dropped, filtered } = filterRelevant(discoveries);
+  if (filtered > 0) {
+    logger.info(`Filtered ${filtered}/${discoveries.length} off-topic discoveries before scoring`);
+    await recordFilterDrops(getPool(), 'cli', dropped);
+  }
+  logger.info(`Assessing ${relevant.length} discoveries...`);
 
   let stored = 0;
-  for (const discovery of discoveries) {
+  for (const discovery of relevant) {
     try {
       const assessment = await core.assessIntelligence(discovery);
       const id = await core.storeDiscovery(discovery, assessment);
@@ -64,7 +72,7 @@ async function run() {
     }
   }
 
-  logger.info(`Done: ${stored}/${discoveries.length} stored`);
+  logger.info(`Done: ${stored}/${relevant.length} stored`);
 
   await closePool();
 }

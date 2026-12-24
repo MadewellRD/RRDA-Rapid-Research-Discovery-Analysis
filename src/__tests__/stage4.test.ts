@@ -168,10 +168,9 @@ describe('stage 4', () => {
 
   describe('keyword filter drop record', () => {
     const record = async (items: Array<{ source: string; url: string; title: string }>, poolQuery?: (t: string, p?: unknown[]) => Promise<unknown>) => {
-      const { InnovationScheduler } = await import('../scheduler/InnovationScheduler.js');
+      const { recordFilterDrops } = await import('../core/filterDrops.js');
       const query = poolQuery ?? ((t: string, p?: unknown[]) => runQuery(db, t, p));
-      return (InnovationScheduler.prototype as unknown as { recordFilterDrops: (this: unknown, id: string, d: unknown[]) => Promise<void> })
-        .recordFilterDrops.call({ deps: { pool: { query } } }, 'hackernews_top', items);
+      return recordFilterDrops({ query }, 'hackernews_top', items);
     };
 
     it('stores one row per distinct item and counts repeats across scans', async () => {
