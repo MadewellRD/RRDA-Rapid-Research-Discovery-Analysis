@@ -51,7 +51,7 @@ It is not a news aggregator. It is an autonomous product manager that reads the 
 
 RRDA runs three concurrent loops:
 
-**1. Scan loop** — four scanners run on configurable cron schedules and pull raw signals from public sources. Each signal passes through a domain relevance filter (whole-word match against about 90 keywords covering AI, devtools, infrastructure, enterprise) before any LLM call is made, whether the scan comes from the scheduler, the dashboard or the CLI. This keeps token costs near zero for off-topic noise.
+**1. Scan loop** — every configured scanner runs on its own cron schedule (GitHub, Hacker News and ArXiv are seeded, and you can add your own on the Scanners screen) and pull raw signals from public sources. Each signal passes through a domain relevance filter (whole-word match against about 90 keywords covering AI, devtools, infrastructure, enterprise) before any LLM call is made, whether the scan comes from the scheduler, the dashboard or the CLI. This keeps token costs near zero for off-topic noise.
 
 **2. Assessment loop** — signals that pass the domain filter are sent to the LLM for scoring. Each discovery receives a threat score (0–10), an opportunity score (0–10), and an intelligence classification: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, or `NOISE`. HIGH and CRITICAL GitHub repositories are queued for deep analysis — the system clones the repo, counts lines of code by language, identifies architecture patterns and framework dependencies, and generates a competitive summary. The scheduler does this by itself every ten minutes, up to `DEEP_ANALYSIS_MAX_PER_RUN` repositories at a time (default 2) while `ENABLE_AUTO_ANALYSIS` is on (the default). A repository that fails three times, or failed in the last six hours, is skipped. It needs the worker image, which has git and a writable clones volume.
 
@@ -106,10 +106,10 @@ RRDA runs three concurrent loops:
 **Key design decisions:**
 
 - The domain filter runs before every LLM call. GitHub trending alone can surface hundreds of repositories per scan; without filtering, the LLM cost scales linearly with source volume. With filtering, off-topic results are dropped before any model call and cost nothing.
-- The LLM abstraction layer supports both OpenAI and any local OpenAI-compatible server (BitNet, Ollama, etc.). High-volume clustering tasks can run on a free local model; creative synthesis uses a paid, more capable model. The mix is configurable per-model in the config table.
+- The LLM abstraction layer supports both OpenAI and any local OpenAI-compatible server (BitNet, Ollama, etc.). High-volume clustering tasks can run on a free local model; creative synthesis uses a paid, more capable model. The mix is set per model slot on the console Settings screen.
 - Job state is persisted in Postgres (`scan_jobs` table), not in memory, so job history survives restarts. Manual scans run inside the API process, so run one API instance: on startup any job still `queued` or `running` is marked `failed` as interrupted.
 - The Innovation Agent's duplicate check uses pgvector cosine similarity on `text-embedding-3-small` embeddings. This replaces an earlier approach that appended all recent proposals into a context string — a pattern that would eventually blow the context window and cost significant tokens at scale.
-- All runtime configuration is stored in a `config` Postgres table and is editable live via the dashboard. No restart is required for scheduler interval or scanner toggle changes.
+- Runtime configuration is stored in Postgres (`config_overrides`, with every change appended to `config_audit`) and is edited on the console Settings screen. A saved value beats the environment, which beats the default. Secrets are encrypted at rest and never shown again. Most settings apply live; the screen says which ones need a restart. Scanner changes need no restart either.
 
 ---
 
@@ -170,40 +170,30 @@ npm run seed:demo
 
 ## Dashboard
 
-The dashboard is a React SPA served from port 4173. It connects directly to the REST API and stores your admin session key in `sessionStorage` — it never leaves your browser.
+The dashboard is the RRDA console, a React single-page app served from port 4173. It reads the REST API directly. Reading needs no key; changing anything needs the admin key, which the console keeps in the tab's `sessionStorage` and sends only as the `x-api-key` header on admin calls.
 
-### Views
+### Screens
 
-| View | What it shows |
-|---|---|
-| **Overview** | Live stat counters, recent critical signals, source coverage health |
-| **Intelligence** | Full paginated discovery feed with search, level filter, and source filter |
-| **Deep reports** | Competitive analysis reports from cloned repository scans |
-| **Proposals** | Innovation Agent proposals with expandable detail cards |
-| **Operations** | Manual scan triggers, real-time job status, source health table |
-| **Configuration** | All 27 RRDA settings grouped by category — editable live |
+| Screen | Route | What it does |
+|---|---|---|
+| **Briefing** | `#/` | The home. System health in words, proposals waiting for a verdict with the evidence behind them, new CRITICAL and HIGH discoveries with the model's reasoning, what needs you, and the last 24 hours. Every part the system does not record yet is named on the page rather than shown as a number. |
+| **Discoveries** | `#/discoveries` | The scored map, a what-changed view, and bulk archive by selecting an area. Mark a discovery for review or archive it. |
+| **Search** | `#/search` | Find any stored discovery by words, level and source family, ordered by newest, threat or opportunity. |
+| **Proposals** | `#/proposals` | Every Innovation Agent proposal by status, with its evidence. Keep for review, accept or reject, with a note, and read the verdict history. |
+| **Deep reports** | `#/reports` | Repositories analysed in depth: architecture pattern, the model's competitive read, size and frameworks. |
+| **Scanners** | `#/scanners` | Add, edit, enable, disable, schedule, test and delete scanners. A new scanner must pass a test of its exact configuration before it can be saved. |
+| **Operations** | `#/operations` | Start a scan by hand, read recent scan jobs, and read the ledger of every mark, archive, verdict, setting change and agent cycle. |
+| **Settings** | `#/settings` | Every setting in the registry, with where its value comes from. Edit it, clear it back to the environment value, read its history, and test each model slot. |
+
+The old hashes (`#overview`, `#intelligence`, `#reports`, `#proposals`, `#operations`, `#config`) still open the screen that replaced them.
 
 ### Authenticating
 
-Admin features (triggering scans, reading and writing configuration) require the `API_KEY` you set in `.env`. The dashboard will show a connect banner on load. Enter your key once — it persists for the browser session. You can also navigate directly to **Configuration** to enter it there.
+Admin features need the `API_KEY` you set in `.env`. Without it the console still reads, and each control that needs the key is shown as unavailable with a line saying why. Set the key at the top right; it lasts for the browser tab.
 
-The key is never stored in `localStorage` or transmitted anywhere except the `x-api-key` header on admin API calls.
+### Settings screen
 
-### Configuration view
-
-Every setting in the system is exposed here, grouped into seven sections:
-
-| Section | Settings |
-|---|---|
-| API & auth | CORS origin |
-| LLM provider | Provider (openai/bitnet), API key, default model, creative model, BitNet URL |
-| Scanners | Enable/disable toggle and scan frequency for each of the 4 sources |
-| Scheduler | Master on/off, auto deep-analysis, Innovation Agent on/off and cycle interval |
-| Notifications | Slack webhook URL, alert email, SMTP host/port/user/password |
-| GitHub tokens | Primary and secondary GitHub API tokens |
-| Storage | Max clone size, clone retention period |
-
-Changes are written to the `config` Postgres table via `PATCH /api/v1/admin/config` and take effect on the next scheduler cycle. Secret values (keys, tokens, passwords) are masked in the response — submitting the masked placeholder `••••••••` leaves the stored value unchanged.
+Settings are grouped by what they do. Model settings collapse to a one-line summary per slot, with a Test button that sends one tiny request to the model and reports whether it answered. A change is saved per key with `PATCH /api/v1/admin/settings`. Secrets are write-only: the screen shows whether one is set, never its value. A value controlled by the environment (`API_KEY`, `CORS_ORIGINS`, `SETTINGS_MASTER_KEY`, `ENABLE_SCHEDULER`) is shown read-only with the reason. The contract is in `docs/engineering-spec/settings-contract.md`.
 
 ---
 
@@ -270,7 +260,7 @@ To use a local inference server instead of OpenAI, set `LLM_PROVIDER=bitnet` and
 
 ### DB-backed runtime config
 
-After first run, all scheduler and scanner settings can be updated live via the dashboard or directly via the config API without restarting any process. The `config` table is seeded on first `schema.sql` apply. Environment variables in `.env` are used for bootstrap only; runtime behavior is controlled by the database values.
+Settings are edited on the console Settings screen or with `PATCH /api/v1/admin/settings`. A value saved there beats the environment, which beats the registry default, so an unchanged `.env` behaves as it always did until you save something. The old `config` table was renamed `config_legacy` and nothing reads it. Most settings apply live; each setting says whether it applies live or on restart.
 
 ---
 
@@ -314,8 +304,8 @@ Require `x-api-key` header. Return `401` if the key is wrong, `503` if `API_KEY`
 | `PATCH` | `/api/v1/admin/settings` | Change settings. Body: flat `{ "KEY": value \| null }` object; `null` clears the saved value so the key falls back to the environment, then the default. Unknown or invalid keys reject the whole request with `422`. |
 | `GET` | `/api/v1/admin/settings/history` | Append-only record of setting changes. Query params: `key`, `limit` |
 | `POST` | `/api/v1/admin/llm/slots/:slot/test` | Send one tiny request to a model slot and report whether it answered. |
-| `GET` | `/api/v1/admin/config` | Read all 27 config keys. Secret values are masked as `••••••••`. Add `?reveal=1` to return plain values (use with care). |
-| `PATCH` | `/api/v1/admin/config` | Update one or more config keys. Body: flat key/value object. Values equal to `••••••••` are skipped. Returns `{ ok, updated[], skipped[] }`. |
+| `GET` | `/api/v1/admin/config` | Deprecated, use `/api/v1/admin/settings`. A read-only projection of the registry keys as the API process is running them, secrets masked as `••••••••`. Sends a `Deprecation` header. |
+| `PATCH` | `/api/v1/admin/config` | Deprecated, use `PATCH /api/v1/admin/settings`. Same validation as settings: an unknown or invalid key rejects the whole request with `422`. Values equal to `••••••••` are skipped. Returns `{ ok, updated[], skipped[] }`. |
 
 ### Scanner management endpoints
 
@@ -482,13 +472,13 @@ src/
     CodeAnalyzer.ts          Language and dependency analysis
     CompetitiveReport.ts     AI-generated competitive summary
     RepoCloner.ts            Git clone with size guard and retention cleanup
+  config/
+    registry.ts              The closed list of settings: key, default, secret, how it applies, who reads it
   core/
     RDACore.ts               LLM assessment, scoring, discovery persistence
   database/
     pool.ts                  Shared PG connection pool
     schema.sql               Historical schema reference (superseded by migrations/ -- GL-12)
-migrations/
-  *.cjs                      node-pg-migrate migration files -- authoritative schema source
   llm/
     client.ts                LLM client factory — OpenAI or local BitNet
   notifiers/
@@ -511,15 +501,18 @@ migrations/
     send-digest.ts           Send the daily digest now
     send-weekly-report.ts    Send the weekly report now
   server/
-    app.ts                   Express app — all routes, admin middleware, config endpoints
+    app.ts                   Express app — all routes, admin middleware, deprecated config endpoints
     index.ts                 HTTP server entrypoint
   types/
     index.ts                 Shared TypeScript interfaces
 
+migrations/
+  *.cjs                      node-pg-migrate migration files -- authoritative schema source
+
 dashboard/
   src/
-    App.tsx                  Full SPA — 6 views, hash router, session key management
-    styles.css               Sidebar layout, responsive breakpoints, component styles
+    console/                 The console: screens/, app/ (shell, hash routes), api/ (typed client), plate/, settings/, scanners/, ops/, search/, reports/, tokens.css, console.css
+    scanners/                Scanner API client and the schema-driven config form
     main.tsx                 React entrypoint
   index.html
   vite.config.ts

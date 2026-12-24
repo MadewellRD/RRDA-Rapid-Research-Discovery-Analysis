@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-// Same session key as the classic console, so a key set in one is honoured by the other.
+// The admin key lives in this tab's sessionStorage only. It is never written to disk or sent anywhere but the API.
 const STORAGE_KEY = 'rrda_api_key';
 
 export function useApiKey() {

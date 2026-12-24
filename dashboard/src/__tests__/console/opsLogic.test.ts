@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LedgerEvent, ScanJob } from '../../console/api/types';
-import { eventLine, jobLine, opsSummary, subjectHref } from '../../console/ops/logic';
+import { eventLine, jobLine, opsSummary, storedWords, subjectHref } from '../../console/ops/logic';
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -58,5 +58,12 @@ describe('jobs', () => {
     expect(opsSummary([job({ status: 'running', source: 'github' }), job({ status: 'queued', source: 'github' })], NOW)).toBe('2 scans are running or queued: github.');
     expect(opsSummary([job({})], NOW)).toBe('Nothing is running. The last scan was hackernews, finished 9 min ago.');
     expect(opsSummary([], NOW)).toBe('No scan has run yet.');
+  });
+});
+
+describe('storedWords', () => {
+  it('says nothing is stored rather than 0 stored', () => {
+    expect(storedWords({ total_discoveries: 0, recent_discoveries: 0 })).toBe('Nothing stored yet.');
+    expect(storedWords({ total_discoveries: 1234, recent_discoveries: 5 })).toBe('1,234 stored, 5 in the last 7 days.');
   });
 });

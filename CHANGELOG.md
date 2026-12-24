@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The classic dashboard is removed (CON-10). The console is the only dashboard, and every classic view has a screen: Overview is the Briefing, Intelligence is Search, Deep reports and Proposals have their own screens, Operations is Operations, and Configuration is Settings plus Scanners. The classic hashes (`#overview`, `#intelligence`, `#reports`, `#proposals`, `#operations`, `#config`) still open the screen that replaced them. The deprecated `GET` and `PATCH /api/v1/admin/config` endpoints stay for existing callers; removing them is a public API change and is not part of this.
+- Operations shows what is stored from each scanner (`GET /api/v1/sources`).
+- README corrected against the code: the dashboard screens, settings storage and precedence, the scanner set, the deprecated config endpoints, and the project layout.
+
 ### Added
 
 - Console Proposals screen (CON-08) at `#/proposals`: every proposal by status (waiting, kept for review, accepted, rejected, all) with the same evidence and verdict controls as the briefing, and an on-demand verdict history with notes from `GET /api/v1/proposals/{id}`. Reads the newest 100 per status; paging is a named gap. No API change.

@@ -51,7 +51,7 @@ export function Settings({ apiKey, onCaption }: SettingsProps) {
       <div className="state" role="alert">
         <h1 className="b-title">Settings</h1>
         <p>{status === 401 || status === 403 ? 'The admin key was refused. Set the right key and try again.' : `Settings could not load. ${errorText(view.error)}`}</p>
-        {status === 404 ? <p className="quiet">This server does not have the settings API. Update it, or use the classic console.</p> : null}
+        {status === 404 ? <p className="quiet">This server does not have the settings API. Update the server to use this screen.</p> : null}
         <button type="button" className="link" onClick={view.reload}>Try again</button>
       </div>
     );

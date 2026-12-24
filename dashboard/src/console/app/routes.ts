@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/** Console routes live under `#/`. Anything else in the hash belongs to the classic console. */
+/** Console routes live under `#/`. */
 export type RouteId = 'briefing' | 'discoveries' | 'search' | 'reports' | 'proposals' | 'scanners' | 'operations' | 'settings';
 
 export const ROUTES: ReadonlyArray<{ id: RouteId; path: string; label: string }> = [
@@ -14,13 +14,21 @@ export const ROUTES: ReadonlyArray<{ id: RouteId; path: string; label: string }>
   { id: 'settings', path: '/settings', label: 'Settings' },
 ];
 
-export function isConsoleHash(hash: string): boolean {
-  return hash === '' || hash === '#' || hash.startsWith('#/');
-}
+/**
+ * Hashes the classic console used, still honoured so a bookmark lands on the screen that replaced it.
+ */
+const LEGACY: Record<string, RouteId> = {
+  overview: 'briefing',
+  intelligence: 'search',
+  reports: 'reports',
+  proposals: 'proposals',
+  operations: 'operations',
+  config: 'settings',
+};
 
 export function routeFromHash(hash: string): RouteId {
   const path = hash.replace(/^#/, '') || '/';
-  return ROUTES.find((r) => r.path === path)?.id ?? 'briefing';
+  return ROUTES.find((r) => r.path === path)?.id ?? LEGACY[path] ?? 'briefing';
 }
 
 export function useRoute(): RouteId {

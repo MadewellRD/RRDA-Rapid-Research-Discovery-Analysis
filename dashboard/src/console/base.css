@@ -1,0 +1,4 @@
+/* The few global rules the console relies on. Everything else is scoped under .shell. */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+ul { list-style: none; }
