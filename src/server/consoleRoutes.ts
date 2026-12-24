@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { getPool } from '../database/pool.js';
+import { sourceFamily, sourceFilter } from './sourceFamily.js';
 
 /**
  * Read-only aggregate endpoints for the operator console (C-01 to C-04 in
@@ -162,6 +163,24 @@ export function createConsoleReadRouter(): Router {
     });
   });
 
+  // G-14: the sources that actually hold rows, grouped by scanner family, so a
+  // filter can offer what exists. Public, like the other aggregate reads.
+  router.get('/discoveries/sources', async (_req: Request, res: Response) => {
+    const rows = await getPool().query(
+      `SELECT source, COUNT(*)::int AS count FROM discoveries GROUP BY source ORDER BY count DESC, source ASC`
+    );
+    const families = new Map<string, { family: string; count: number; sources: Array<{ source: string; count: number }> }>();
+    for (const r of rows.rows) {
+      const source = String(r.source);
+      const family = sourceFamily(source);
+      const entry = families.get(family) ?? { family, count: 0, sources: [] };
+      entry.count += Number(r.count);
+      entry.sources.push({ source, count: Number(r.count) });
+      families.set(family, entry);
+    }
+    res.json({ families: [...families.values()].sort((a, b) => b.count - a.count || a.family.localeCompare(b.family)) });
+  });
+
   // C-02: every scored point for the plate, in a compact columnar layout.
   router.get('/discoveries/plate', async (req: Request, res: Response) => {
     const parsed = plateQuery.safeParse(req.query);
@@ -172,10 +191,7 @@ export function createConsoleReadRouter(): Router {
     const where: string[] = ['intelligence_level IS NOT NULL'];
     const params: Array<string | number> = [];
     if (!includeArchived) where.push(`status <> 'archived'`);
-    if (source) {
-      params.push(source);
-      where.push(`source = $${params.length}`);
-    }
+    if (source) where.push(sourceFilter(source, params));
     if (since) {
       params.push(since);
       where.push(`discovered_at >= $${params.length}::timestamptz`);

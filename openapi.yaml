@@ -103,7 +103,11 @@ paths:
           schema: { type: string, enum: [review] }
         - name: source
           in: query
-          description: Filter by source name (github, hackernews, reddit, arxiv).
+          description: >
+            Filter by source. Matches the exact stored name (github_trending) or a
+            scanner family, which is the part before the first underscore, so
+            github matches github_trending and github_search. The names present are
+            listed by GET /api/v1/discoveries/sources.
           schema: { type: string }
         - name: query
           in: query
@@ -134,6 +138,40 @@ paths:
                   page: { type: integer }
                   limit: { type: integer }
                   total: { type: integer }
+  /api/v1/discoveries/sources:
+    get:
+      tags: [Console]
+      summary: Sources that hold discoveries, by scanner family
+      description: >
+        G-14. The distinct stored source names with their row counts, grouped by
+        scanner family (the part before the first underscore), largest first.
+        Lets a filter offer what exists instead of a fixed list. Public
+        aggregate, like the other console reads.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [families]
+                properties:
+                  families:
+                    type: array
+                    items:
+                      type: object
+                      required: [family, count, sources]
+                      properties:
+                        family: { type: string, example: github }
+                        count: { type: integer }
+                        sources:
+                          type: array
+                          items:
+                            type: object
+                            required: [source, count]
+                            properties:
+                              source: { type: string, example: github_trending }
+                              count: { type: integer }
   /api/v1/discoveries/plate:
     get:
       tags: [Console]
@@ -148,6 +186,7 @@ paths:
       parameters:
         - name: source
           in: query
+          description: Exact stored source name or a scanner family, as on GET /api/v1/discoveries.
           schema: { type: string }
         - name: since
           in: query
@@ -1273,6 +1312,10 @@ components:
         totalDiscoveries: { type: integer }
         criticalDiscoveries: { type: integer }
         highPriorityDiscoveries: { type: integer }
+        mediumDiscoveries: { type: integer, description: G-24. Additive. }
+        lowDiscoveries: { type: integer, description: G-24. Additive. }
+        noiseDiscoveries: { type: integer, description: G-24. Additive. }
+        unscoredDiscoveries: { type: integer, description: G-24. Additive. Rows with no classification; they are never given a level. }
         deepAnalyses: { type: integer }
         proposals: { type: integer }
         lastDiscoveryAt: { type: string, format: date-time, nullable: true }

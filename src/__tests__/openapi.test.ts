@@ -56,6 +56,7 @@ describe('GET /api/v1/docs (src/server/app.ts)', () => {
       ['/api/v1/discoveries', 'get'],
       ['/api/v1/discoveries/{id}', 'get'],
       ['/api/v1/discoveries/plate', 'get'],
+      ['/api/v1/discoveries/sources', 'get'],
       ['/api/v1/overview', 'get'],
       ['/api/v1/jobs/{id}', 'get'],
       ['/api/v1/reports/deep-analyses', 'get'],

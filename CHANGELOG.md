@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `GET /api/v1/stats` now also returns `mediumDiscoveries`, `lowDiscoveries`, `noiseDiscoveries` and `unscoredDiscoveries` (G-24), additive; an unclassified row is counted as unscored and never given a level. Existing fields are unchanged.
+- `GET /api/v1/discoveries/sources` (G-14) lists the stored source names with counts, grouped by scanner family. The `source` filter on `/discoveries` and `/discoveries/plate` now matches the exact stored name or a family (`github` finds `github_trending` and `github_search`). The classic Intelligence view fills its source dropdown from this list instead of a fixed one, which also drops Reddit unless Reddit rows exist.
 - Console Settings screen (CON-05) at `#/settings`: every registry setting grouped, with its value, where it came from (console, environment or default), when it applies and which process reads it; edit, replace and remove-saved-value through `PATCH /api/v1/admin/settings`; secrets are write-only and only ever shown as set or not set; a pending restart is reported per process from the runtime snapshot; per-setting history; a Test button on each model slot using `POST /api/v1/admin/llm/slots/{slot}/test`. Environment-only values are shown read only with their reason.
 - Console read API (DEC-20261223-008, stage 1): `GET /api/v1/overview`, `GET /api/v1/discoveries/plate` and `GET /api/v1/jobs/{id}`. Aggregates are computed from live rows; unclassified rows are counted as unscored and never given a level.
 - `GET /api/v1/discoveries` accepts `status`, `sort` (`discovered_at`, `threat`, `opportunity`) and `dir`, with a deterministic `id` tiebreak. Unknown values are a 400. Default order is unchanged.
