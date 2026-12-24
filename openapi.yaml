@@ -543,6 +543,93 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/events:
+    get:
+      tags: [Admin]
+      summary: One feed of every recorded event
+      description: >
+        C-15. Discovery marks and archives, proposal status changes, setting
+        changes and Innovation Agent cycles, newest first. Ties on time break on
+        table then id, so paging never drops or repeats a row. Secret setting
+        values are never returned. Admin endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [discovery.mark, discovery.archive, proposal.status, config.change, agent.cycle, discovery, proposal, config, agent]
+        - { name: before, in: query, description: An ISO 8601 time with offset, or the nextBefore of an earlier page., schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextBefore]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, type, at, subjectKind, subjectId, detail]
+                      properties:
+                        key: { type: string, description: "Table and id, stable across pages." }
+                        type: { type: string }
+                        at: { type: string, format: date-time }
+                        subjectKind: { type: string }
+                        subjectId: { type: string }
+                        detail: { type: object, additionalProperties: true }
+                  nextBefore: { type: string, nullable: true }
+        "400":
+          description: Invalid query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/filter-drops:
+    get:
+      tags: [Admin]
+      summary: Items the keyword relevance filter dropped
+      description: >
+        One row per distinct item (source and url) with when it was first and
+        last dropped and how many scans dropped it, newest first. Admin
+        endpoint: requires ApiKeyAuth.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - { name: source, in: query, schema: { type: string } }
+        - { name: before, in: query, description: An ISO 8601 time with offset, or the nextBefore of an earlier page., schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextBefore]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        source: { type: string }
+                        url: { type: string }
+                        title: { type: string }
+                        scannerId: { type: string }
+                        firstDroppedAt: { type: string, format: date-time }
+                        lastDroppedAt: { type: string, format: date-time }
+                        dropCount: { type: integer }
+                  nextBefore: { type: string, nullable: true }
+        "400":
+          description: Invalid query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   /api/v1/admin/discoveries/archive:
     post:
       tags: [Admin]
@@ -1161,29 +1248,29 @@ components:
         threat_score: { type: number, nullable: true }
         opportunity_score: { type: number, nullable: true }
         status: { type: string }
+        reasoning:
+          type: string
+          nullable: true
+          description: The model's stated reason for the score. Null for rows scored before this field was stored.
+        recommended_action:
+          type: string
+          nullable: true
+        should_analyze_deep:
+          type: boolean
+          nullable: true
+          description: The model's recommendation that this discovery gets a deep analysis.
+        assessed_model:
+          type: string
+          nullable: true
+        assessed_at:
+          type: string
+          format: date-time
+          nullable: true
     DiscoveryDetail:
       allOf:
         - $ref: "#/components/schemas/DiscoverySummary"
         - type: object
           properties:
-            reasoning:
-              type: string
-              nullable: true
-              description: The model's stated reason for the score. Null for rows scored before this field was stored.
-            recommended_action:
-              type: string
-              nullable: true
-            should_analyze_deep:
-              type: boolean
-              nullable: true
-              description: The model's recommendation that this discovery gets a deep analysis.
-            assessed_model:
-              type: string
-              nullable: true
-            assessed_at:
-              type: string
-              format: date-time
-              nullable: true
             deepAnalysis:
               nullable: true
               $ref: "#/components/schemas/DeepAnalysisSummary"
@@ -1215,6 +1302,23 @@ components:
         reasoning: { type: string }
         status: { type: string }
         created_at: { type: string, format: date-time }
+        evidence_count:
+          type: integer
+          description: Discoveries the agent was shown when it wrote the proposal (G-04). 0 for proposals written before the link was recorded; their inspiration_sources text is all there is.
+        evidence:
+          type: array
+          description: Those discoveries, highest threat first. The list endpoint returns at most 10; the single-proposal endpoint returns all.
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              url: { type: string }
+              source: { type: string }
+              level: { type: string, nullable: true }
+              threat: { type: number, nullable: true }
+              opportunity: { type: number, nullable: true }
+              theme: { type: string, nullable: true, description: The cluster the agent placed it in. }
     Source:
       type: object
       properties:
@@ -1292,6 +1396,38 @@ components:
               count: { type: integer }
               critical: { type: integer }
               maxThreat: { type: number }
+        agent:
+          type: object
+          description: What the Innovation Agent did in the window, from the append-only agent_cycles record.
+          properties:
+            cycles: { type: integer }
+            byOutcome:
+              type: object
+              description: proposed, insufficient_signals, no_concept, duplicate and failed, each present and zero when empty.
+              additionalProperties: { type: integer }
+            lastCycle:
+              type: object
+              nullable: true
+              description: The most recent cycle ever recorded, not only within the window. Null if none has been recorded.
+              properties:
+                startedAt: { type: string, format: date-time }
+                finishedAt: { type: string, format: date-time }
+                outcome: { type: string }
+                reason: { type: string, nullable: true }
+                error: { type: string, nullable: true }
+                proposalId: { type: integer, nullable: true }
+        filter:
+          type: object
+          description: Distinct items the keyword relevance filter dropped, counted by when each was last dropped.
+          properties:
+            dropped: { type: integer }
+            bySource:
+              type: array
+              items:
+                type: object
+                properties:
+                  source: { type: string }
+                  count: { type: integer }
         latestJobs:
           type: array
           items: { $ref: "#/components/schemas/ScanJob" }

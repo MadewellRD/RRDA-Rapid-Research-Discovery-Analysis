@@ -25,6 +25,25 @@ export type Overview = {
   };
   daily: Array<{ day: string; count: number; critical: number; maxThreat: number }>;
   latestJobs: ScanJob[];
+  /** Stage 4. Absent on servers before it. */
+  agent?: AgentActivity;
+  filter?: { dropped: number; bySource: Array<{ source: string; count: number }> };
+};
+
+export const CYCLE_OUTCOMES = ['proposed', 'insufficient_signals', 'no_concept', 'duplicate', 'failed'] as const;
+export type CycleOutcome = (typeof CYCLE_OUTCOMES)[number];
+
+export type AgentActivity = {
+  cycles: number;
+  byOutcome: Record<CycleOutcome, number>;
+  lastCycle: {
+    startedAt: string;
+    finishedAt: string;
+    outcome: CycleOutcome;
+    reason: string | null;
+    error: string | null;
+    proposalId: number | null;
+  } | null;
 };
 
 export type Plate = {
@@ -48,6 +67,12 @@ export type DiscoverySummary = {
   threat_score: string | number | null;
   opportunity_score: string | number | null;
   status: 'discovered' | 'analyzed' | 'archived';
+  /** The model's stated reason, recommended action and deep-analysis flag. Null for rows scored before they were kept. */
+  reasoning?: string | null;
+  recommended_action?: string | null;
+  should_analyze_deep?: boolean | null;
+  assessed_model?: string | null;
+  assessed_at?: string | null;
   /** Present from API stage 2 (C-10). */
   mark?: 'review' | null;
   mark_note?: string | null;
@@ -60,6 +85,17 @@ export type BulkArchiveResult = { archived: number[]; alreadyArchived: number[];
 
 export const PROPOSAL_STATUSES = ['proposed', 'in_review', 'accepted', 'archived'] as const;
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+
+export type ProposalEvidence = {
+  id: number;
+  title: string;
+  url: string;
+  source: string;
+  level: string | null;
+  threat: string | number | null;
+  opportunity: string | number | null;
+  theme: string | null;
+};
 
 export type Proposal = {
   id: number;
@@ -74,6 +110,9 @@ export type Proposal = {
   reasoning: string | null;
   status: ProposalStatus;
   created_at: string;
+  /** Discoveries the agent was shown when it wrote the proposal. Absent on servers before G-04, empty for older proposals. */
+  evidence?: ProposalEvidence[];
+  evidence_count?: number;
 };
 
 export type ProposalMove = {

@@ -327,12 +327,13 @@ describe('Discoveries', () => {
         url.pathname === '/api/v1/discoveries/plate' ? { status: 200, body: { ...PLATE, points: many, count: 201, total: 201 } } : undefined
       );
       render(<Home apiKey="k" onCaption={() => undefined} />);
-      await screen.findByRole('link', { name: 'Critical thing' });
+      // 201 plotted points is the heaviest render in this file; give it room on a busy shared runner.
+      await screen.findByRole('link', { name: 'Critical thing' }, { timeout: 5000 });
       drag(screen.getByRole('img', { name: /scored discoveries/ }), [52, 592], [882, 30]);
-      const panel = await screen.findByRole('region', { name: 'Selected area' });
+      const panel = await screen.findByRole('region', { name: 'Selected area' }, { timeout: 5000 });
       expect(within(panel).getByRole('button', { name: 'Archive 201' })).toBeDisabled();
       expect(within(panel).getByText(/up to 200 discoveries and 201 are selected/)).toBeInTheDocument();
-    });
+    }, 15_000);
 
     it('shows the server refusal in words and keeps the selection', async () => {
       install((url, init) => (init?.method === 'POST' ? { status: 401, body: { error: 'Unauthorized' } } : undefined));

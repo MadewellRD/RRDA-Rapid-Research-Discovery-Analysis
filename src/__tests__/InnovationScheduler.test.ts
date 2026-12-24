@@ -40,7 +40,7 @@ function harness(records: ScannerConfigRecord[], existing: Array<{ source: strin
     registry,
     core,
     innovation: { run: vi.fn(async () => null) },
-    alerts: { sendDailyDigest: vi.fn(async () => undefined), sendWeeklyReport: vi.fn(async () => undefined) },
+    alerts: { sendDailyDigest: vi.fn(async () => undefined), sendWeeklyReport: vi.fn(async () => undefined), processDiscovery: vi.fn(async () => undefined) },
     autoDeepAnalysis: { runOnce: vi.fn(async () => ({ analysed: 0, failed: 0 })) },
     pool: { query } as never,
     schedule: vi.fn((expression: string, fn: () => void, options: { timezone: string }) => {
@@ -105,6 +105,24 @@ describe('InnovationScheduler config sourced from the database (UPG-02)', () => 
     tasks.find((t) => t.expression === '0 * * * *')!.fn();
     await vi.waitFor(() => expect(core.storeDiscovery).toHaveBeenCalledTimes(1));
     expect(core.assessIntelligence).toHaveBeenCalledWith(discoveries[0]);
+  });
+
+  it('G-02: a stored discovery is handed to the alert path with its stored id, and a failing alert does not stop the scan', async () => {
+    const h = harness([hackerNewsDefaultRecord]);
+    await h.scheduler.start({ runInitial: false });
+    const processDiscovery = h.deps.alerts!.processDiscovery as ReturnType<typeof vi.fn>;
+    processDiscovery.mockRejectedValueOnce(new Error('slack down'));
+    h.core.storeDiscovery.mockResolvedValueOnce(41).mockResolvedValueOnce(42);
+    vi.spyOn(h.registry.get('hackernews')!, 'scan').mockResolvedValue([
+      { source: 'hackernews', url: 'https://x/ai-one', title: 'AI agent one' },
+      { source: 'hackernews', url: 'https://x/ai-two', title: 'AI agent two' },
+    ]);
+    await h.scheduler.runScanner('hackernews');
+    expect(h.core.storeDiscovery).toHaveBeenCalledTimes(2);
+    expect(processDiscovery).toHaveBeenCalledTimes(2);
+    expect(processDiscovery.mock.calls[0][0]).toMatchObject({ id: 41, url: 'https://x/ai-one' });
+    expect(processDiscovery.mock.calls[1][0]).toMatchObject({ id: 42 });
+    expect(processDiscovery.mock.calls[1][1]).toMatchObject({ level: 'HIGH' });
   });
 
   it('dedups on each discovery own source (audit UA-02): stored hackernews_show and arxiv_category rows are not re-assessed', async () => {
@@ -485,5 +503,66 @@ describe('automatic deep analysis in the scheduler (G-01)', () => {
     await h.scheduler.shutdown();
     await h.scheduler.runDeepAnalysis();
     expect(h.deps.autoDeepAnalysis!.runOnce).not.toHaveBeenCalled();
+  });
+});
+
+describe('Innovation interval is a live setting (G-03)', () => {
+  async function started() {
+    vi.useFakeTimers();
+    const h = harness([]);
+    await h.scheduler.start({ runInitial: false });
+    return h;
+  }
+
+  it('uses 20 minutes when INNOVATION_CYCLE_MINUTES is unset and honours a configured value at start', async () => {
+    const unset = await started();
+    expect(unset.tasks[0].expression).toBe('*/20 * * * *');
+    await unset.scheduler.shutdown();
+
+    vi.stubEnv('INNOVATION_CYCLE_MINUTES', '30');
+    const set = await started();
+    expect(set.tasks[0].expression).toBe('*/30 * * * *');
+    await set.scheduler.shutdown();
+  });
+
+  it('replaces the cron task within one poll interval when the setting changes, with no restart', async () => {
+    const h = await started();
+    expect(liveTasks(h.tasks).map((t) => t.expression)[0]).toBe('*/20 * * * *');
+
+    vi.stubEnv('INNOVATION_CYCLE_MINUTES', '120');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.tasks[0].stop).toHaveBeenCalledTimes(1);
+    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['*/10 * * * *', '0 8 * * *', '0 9 * * 1', '0 */2 * * *']);
+
+    // unchanged setting: no churn
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(h.tasks).toHaveLength(5);
+    await h.scheduler.shutdown();
+  });
+
+  it('falls back to 20 minutes for a value that would not mean what it says', async () => {
+    vi.stubEnv('INNOVATION_CYCLE_MINUTES', '45');
+    const h = await started();
+    expect(h.tasks[0].expression).toBe('*/20 * * * *');
+    await h.scheduler.shutdown();
+  });
+
+  it('stops watching the setting at shutdown', async () => {
+    const h = await started();
+    await h.scheduler.shutdown();
+    vi.stubEnv('INNOVATION_CYCLE_MINUTES', '60');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(h.tasks).toHaveLength(4);
+  });
+
+  it('cron expressions are exact for every offered interval', async () => {
+    const { innovationCronExpression } = await import('../scheduler/InnovationScheduler.js');
+    const { getDefinition } = await import('../config/registry.js');
+    const expected: Record<string, string> = {
+      '5': '*/5 * * * *', '10': '*/10 * * * *', '15': '*/15 * * * *', '20': '*/20 * * * *', '30': '*/30 * * * *',
+      '60': '0 */1 * * *', '120': '0 */2 * * *', '180': '0 */3 * * *', '360': '0 */6 * * *', '720': '0 */12 * * *', '1440': '0 0 * * *',
+    };
+    expect([...(getDefinition('INNOVATION_CYCLE_MINUTES')?.options ?? [])]).toEqual(Object.keys(expected));
+    for (const [minutes, cron] of Object.entries(expected)) expect(innovationCronExpression(Number(minutes))).toBe(cron);
   });
 });

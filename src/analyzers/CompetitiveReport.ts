@@ -1,7 +1,7 @@
 import logger from '../logger.js';
 import { CodeAnalysis } from './CodeAnalyzer.js';
 import { ArchitectureAnalysis } from './ArchitectureExtractor.js';
-import { createLLMClient, getCreativeModel, isLocalProvider } from '../llm/client.js';
+import { createSlotClient, type SlotClient } from '../llm/client.js';
 
 export interface CompetitiveReport {
   summary: string;
@@ -12,10 +12,10 @@ export interface CompetitiveReport {
 }
 
 export class CompetitiveReportGenerator {
-  private llm: ReturnType<typeof createLLMClient>;
+  private llm: SlotClient;
 
   constructor() {
-    this.llm = createLLMClient();
+    this.llm = createSlotClient('deep_analysis');
   }
 
   /**
@@ -32,9 +32,8 @@ export class CompetitiveReportGenerator {
 
     try {
       const response = await this.llm.chat.completions.create({
-        // GL-20: use the creative model, not the scoring/clustering default --
+        // GL-20: the deep analysis slot's model, not the scoring default --
         // competitive synthesis is a generative writing task, not classification.
-        model: getCreativeModel(),
         messages: [
           {
             role: 'system',
@@ -49,7 +48,7 @@ Respond in JSON format with: summary, strengths (array), weaknesses (array), mar
         ],
         temperature: 0.3,
         max_tokens: 1000,
-        ...(isLocalProvider() ? {} : { response_format: { type: 'json_object' as const } }),
+        ...(this.llm.resolved().local ? {} : { response_format: { type: 'json_object' as const } }),
       });
 
       const content = response.choices[0]?.message?.content;

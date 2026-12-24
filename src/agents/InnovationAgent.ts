@@ -18,7 +18,7 @@ import logger from '../logger.js';
  */
 import { getPool } from '../database/pool.js';
 import { SlackNotifier } from '../notifiers/SlackNotifier.js';
-import { createLLMClient, getDefaultModel, getCreativeModel } from '../llm/client.js';
+import { createSlotClient, type SlotClient } from '../llm/client.js';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -34,11 +34,14 @@ export interface ProjectProposal {
   reasoning: string;
   status: 'proposed' | 'in_review' | 'accepted' | 'archived';
   createdAt?: Date;
+  /** The discoveries the agent was shown when it wrote this proposal, with the cluster each sat in. */
+  evidence?: Array<{ discoveryId: number; theme: string }>;
 }
 
 interface DiscoveryCluster {
   theme: string;
   discoveries: Array<{
+    id: number;
     title: string;
     description: string;
     source: string;
@@ -49,20 +52,41 @@ interface DiscoveryCluster {
   trendSignal: string;
 }
 
+interface CycleRecord {
+  lookbackHours: number | null;
+  considered: number;
+  clusters: number;
+  outcome: 'proposed' | 'insufficient_signals' | 'no_concept' | 'duplicate' | 'failed';
+  reason: string | null;
+  proposalId: number | null;
+  error: string | null;
+}
+
+/** Each discovery the clusters contain, once, under the first theme it appeared in. */
+export function evidenceFromClusters(clusters: DiscoveryCluster[]): Array<{ discoveryId: number; theme: string }> {
+  const seen = new Map<number, string>();
+  for (const cluster of clusters) {
+    for (const d of cluster.discoveries) {
+      if (Number.isInteger(d.id) && !seen.has(d.id)) seen.set(d.id, cluster.theme || 'unthemed');
+    }
+  }
+  return [...seen].map(([discoveryId, theme]) => ({ discoveryId, theme }));
+}
+
 // ─── Agent ──────────────────────────────────────────────────────────
 
 export class InnovationAgent {
-  private llm: ReturnType<typeof createLLMClient>;
+  private clustering: SlotClient;
+  private synthesis: SlotClient;
+  private embeddings: SlotClient;
   private slack: SlackNotifier;
-  private model: string;
-  private creativeModel: string;
   private lastRunAt: Date | null = null;
 
   constructor() {
-    this.llm = createLLMClient();
+    this.clustering = createSlotClient('clustering');
+    this.synthesis = createSlotClient('synthesis');
+    this.embeddings = createSlotClient('embeddings');
     this.slack = new SlackNotifier();
-    this.model = getDefaultModel();
-    this.creativeModel = getCreativeModel();
   }
 
   // ─── Main Loop ──────────────────────────────────────────────────
@@ -72,39 +96,59 @@ export class InnovationAgent {
    */
   async run(): Promise<ProjectProposal | null> {
     const cycleStart = Date.now();
+    const startedAt = new Date(cycleStart);
     logger.info('\n' + '='.repeat(70));
     logger.info('INNOVATION AGENT — Creative Synthesis Cycle');
     logger.info('='.repeat(70));
+
+    // What this cycle did, recorded once in `finally` so every path leaves a row.
+    const cycle: CycleRecord = {
+      lookbackHours: null,
+      considered: 0,
+      clusters: 0,
+      outcome: 'failed',
+      reason: null,
+      proposalId: null,
+      error: null,
+    };
 
     try {
       // 1. Gather recent intelligence
       const lookbackHours = this.lastRunAt 
         ? Math.max(1, (Date.now() - this.lastRunAt.getTime()) / 3600000)
         : 24; // First run: look back 24h
+      cycle.lookbackHours = Math.ceil(lookbackHours);
       
       const discoveries = await this.getRecentDiscoveries(Math.ceil(lookbackHours));
+      cycle.considered = discoveries.length;
       logger.info(`[INTEL] ${discoveries.length} discoveries in last ${Math.ceil(lookbackHours)}h`);
 
       if (discoveries.length < 3) {
         logger.info('[INTEL] Insufficient data for synthesis — waiting for more intelligence');
+        cycle.outcome = 'insufficient_signals';
+        cycle.reason = `${discoveries.length} qualifying discoveries, at least 3 are needed`;
         this.lastRunAt = new Date();
         return null;
       }
 
       // 2. Cluster by theme
       const clusters = await this.clusterDiscoveries(discoveries);
+      cycle.clusters = clusters.length;
       logger.info(`[CLUSTER] ${clusters.length} thematic clusters identified`);
       for (const c of clusters) {
         logger.info(`   ${c.theme} (${c.discoveries.length} signals)`);
       }
 
       // 3. Creative synthesis — the core innovation step
-      const proposal = await this.synthesizeProposal(clusters, discoveries);
-      if (!proposal) {
+      const synthesis = await this.synthesizeProposal(clusters, discoveries);
+      if ('skipped' in synthesis) {
         logger.info('[SYNTHESIS] No novel concept identified this cycle');
+        cycle.outcome = 'no_concept';
+        cycle.reason = synthesis.skipped;
         this.lastRunAt = new Date();
         return null;
       }
+      const proposal = synthesis;
 
       logger.info(`[PROPOSAL] "${proposal.name}"`);
       logger.info(`   Problem: ${proposal.problemStatement}`);
@@ -116,6 +160,8 @@ export class InnovationAgent {
       const isDuplicate = await this.checkDuplicate(proposal);
       if (isDuplicate) {
         logger.info('[NOVELTY] Too similar to recent proposal — skipping');
+        cycle.outcome = 'duplicate';
+        cycle.reason = `"${proposal.name}" was too similar to an earlier proposal`;
         this.lastRunAt = new Date();
         return null;
       }
@@ -123,6 +169,8 @@ export class InnovationAgent {
       // 5. Store proposal
       const proposalId = await this.storeProposal(proposal);
       proposal.id = proposalId;
+      cycle.outcome = 'proposed';
+      cycle.proposalId = proposalId;
       logger.info(`[STORED] Proposal #${proposalId}`);
 
       await this.notifyProposal(proposal).catch(() => {});
@@ -136,8 +184,26 @@ export class InnovationAgent {
 
     } catch (err: any) {
       logger.error(`[ERROR] Innovation cycle failed: ${err.message}`);
+      cycle.outcome = 'failed';
+      cycle.error = String(err.message ?? err).slice(0, 1000);
       this.lastRunAt = new Date();
       return null;
+    } finally {
+      await this.recordCycle(startedAt, cycle);
+    }
+  }
+
+  /** Append this cycle's outcome. A failure to record is logged and never changes what the cycle returns. */
+  private async recordCycle(startedAt: Date, c: CycleRecord): Promise<void> {
+    try {
+      await getPool().query(
+        `INSERT INTO agent_cycles
+           (started_at, lookback_hours, discoveries_considered, clusters, outcome, reason, proposal_id, error)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [startedAt, c.lookbackHours, c.considered, c.clusters, c.outcome, c.reason, c.proposalId, c.error]
+      );
+    } catch (err: any) {
+      logger.error(`[CYCLE-LOG] could not record the cycle outcome: ${err.message}`);
     }
   }
 
@@ -165,8 +231,7 @@ export class InnovationAgent {
       `[${d.source}] ${d.title}: ${(d.description || d.summary || '').substring(0, 150)}`
     ).join('\n');
 
-    const response = await this.llm.chat.completions.create({
-      model: this.model,
+    const response = await this.clustering.chat.completions.create({
       temperature: 0.3,
       messages: [{
         role: 'system',
@@ -201,6 +266,7 @@ Return ONLY valid JSON — no markdown, no backticks:
       discoveries: (cluster.discoveryIndices || [])
         .filter((i: number) => i < discoveries.length)
         .map((i: number) => ({
+          id: discoveries[i].id,
           title: discoveries[i].title,
           description: discoveries[i].description || discoveries[i].summary || '',
           source: discoveries[i].source,
@@ -216,7 +282,7 @@ Return ONLY valid JSON — no markdown, no backticks:
   private async synthesizeProposal(
     clusters: DiscoveryCluster[],
     allDiscoveries: any[]
-  ): Promise<ProjectProposal | null> {
+  ): Promise<ProjectProposal | { skipped: string }> {
     const clusterSummary = clusters.map(c => 
       `CLUSTER: ${c.theme}\n  Signal: ${c.trendSignal}\n  Sources: ${c.discoveries.map(d => d.title).join(', ')}`
     ).join('\n\n');
@@ -227,8 +293,7 @@ Return ONLY valid JSON — no markdown, no backticks:
       ? `\n\nAVOID these concepts (already proposed recently):\n${recentProposals.map(p => `- ${p.name}: ${p.concept}`).join('\n')}`
       : '';
 
-    const response = await this.llm.chat.completions.create({
-      model: this.creativeModel,
+    const response = await this.synthesis.chat.completions.create({
       temperature: 0.9, // High creativity
       messages: [{
         role: 'system',
@@ -272,15 +337,16 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
       parsed = JSON.parse(raw.replace(/```json|```/g, '').trim());
     } catch {
       logger.error(`[SYNTHESIS] Failed to parse LLM response: ${raw.substring(0, 200)}`);
-      return null;
+      return { skipped: 'The model did not return valid JSON' };
     }
 
     if (parsed.skip) {
       logger.info(`[SYNTHESIS] Skipped: ${parsed.reason}`);
-      return null;
+      return { skipped: String(parsed.reason ?? 'The model gave no reason').slice(0, 1000) };
     }
 
     return {
+      evidence: evidenceFromClusters(clusters),
       name: parsed.name,
       concept: parsed.concept,
       problemStatement: parsed.problemStatement,
@@ -301,8 +367,7 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
    */
   private async embedText(text: string): Promise<number[] | null> {
     try {
-      const response = await this.llm.embeddings.create({
-        model: 'text-embedding-3-small',
+      const response = await this.embeddings.embeddings.create({
         input: text,
       });
       return response.data[0].embedding;
@@ -350,8 +415,7 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
     if (result.rows.length === 0) return false;
 
     const existing = result.rows.map((r: any) => `${r.name}: ${r.concept}`).join('\n');
-    const response = await this.llm.chat.completions.create({
-      model: this.model,
+    const response = await this.clustering.chat.completions.create({
       temperature: 0,
       messages: [{
         role: 'system',
@@ -370,12 +434,22 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
     const pool = getPool();
     const embedding = await this.embedText(`${proposal.name}: ${proposal.concept}`);
 
+    const evidence = proposal.evidence ?? [];
+    // One statement, so the proposal and its evidence are stored together or not at all.
     const result = await pool.query(
-      `INSERT INTO innovation_proposals
-         (name, concept, problem_statement, inspiration_sources, target_users,
-          capabilities, novelty_score, reasoning, status, concept_embedding)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       RETURNING id`,
+      `WITH p AS (
+         INSERT INTO innovation_proposals
+           (name, concept, problem_statement, inspiration_sources, target_users,
+            capabilities, novelty_score, reasoning, status, concept_embedding)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING id
+       ), link AS (
+         INSERT INTO proposal_discoveries (proposal_id, discovery_id, cluster_theme)
+         SELECT p.id, e.discovery_id, e.theme
+         FROM p, unnest($11::int[], $12::text[]) AS e(discovery_id, theme)
+         ON CONFLICT DO NOTHING
+       )
+       SELECT id FROM p`,
       [
         proposal.name,
         proposal.concept,
@@ -387,6 +461,8 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
         proposal.reasoning,
         proposal.status,
         embedding ? `[${embedding.join(',')}]` : null,
+        evidence.map((e) => e.discoveryId),
+        evidence.map((e) => e.theme.slice(0, 200)),
       ]
     );
     return result.rows[0].id;
