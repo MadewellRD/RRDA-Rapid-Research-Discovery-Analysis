@@ -895,6 +895,52 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/v1/admin/llm/slots/{slot}/test:
+    post:
+      tags: [Admin]
+      summary: Test a model slot
+      description: >
+        G-11, DEC-20261224-002. Sends one tiny request to what the slot
+        resolves to right now (its endpoint, model and key from the settings)
+        and reports whether it worked. A chat slot gets a one-line prompt with
+        max_tokens 8; the embeddings slot gets a short input and must return
+        1536 dimensions, the size proposals are stored with. The request is not
+        queued behind the endpoint's concurrency limit, waits at most 60
+        seconds, and is sent once. A model that is down or a slot that is
+        misconfigured is a 200 with ok false and a message; the key is never in
+        the answer. Admin endpoint: requires ApiKeyAuth; shares the admin rate
+        limit.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          schema: { type: string, enum: [scoring, clustering, synthesis, deep_analysis, embeddings] }
+      responses:
+        "200":
+          description: The result of the test
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slot, ok, latencyMs]
+                properties:
+                  slot: { type: string }
+                  ok: { type: boolean }
+                  endpoint: { type: string, description: Name of the endpoint in use, default for the provider settings }
+                  model: { type: string }
+                  server: { type: string, description: Scheme, host and port of the server only }
+                  latencyMs: { type: integer }
+                  dimensions: { type: integer, description: Embeddings slot only }
+                  error: { type: string }
+        "400":
+          description: Unknown slot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /api/v1/scanners:
     get:
       tags: [Scanners]

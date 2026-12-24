@@ -19,6 +19,7 @@ import logger from '../logger.js';
 import { getPool } from '../database/pool.js';
 import { SlackNotifier } from '../notifiers/SlackNotifier.js';
 import { createSlotClient, type SlotClient } from '../llm/client.js';
+import { EMBEDDING_DIMENSIONS } from '../llm/slotTest.js';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -370,7 +371,14 @@ If you cannot identify a genuinely novel concept from the data, return: {"skip":
       const response = await this.embeddings.embeddings.create({
         input: text,
       });
-      return response.data[0].embedding;
+      const embedding = response.data[0].embedding;
+      if (embedding.length !== EMBEDDING_DIMENSIONS) {
+        // Stored vectors are vector(1536). Fail closed to the string comparison
+        // instead of a database error on every proposal.
+        logger.warn(`Embeddings slot returned ${embedding.length} dimensions, expected ${EMBEDDING_DIMENSIONS}; using the string comparison instead. Change LLM_EMBEDDINGS_MODEL.`);
+        return null;
+      }
+      return embedding;
     } catch {
       return null;
     }
