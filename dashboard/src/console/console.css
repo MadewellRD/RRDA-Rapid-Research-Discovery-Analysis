@@ -273,6 +273,22 @@ select.note-input { background: var(--c-ground-raise); padding: 4px 2px; }
   .shell .sf-kv-row { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* proposals */
+.proposals { padding-top: 28px; }
+.pr-main { max-width: 78ch; }
+.pr-filter { margin: 10px 0 22px; flex-wrap: wrap; }
+.pr-history { margin: -10px 0 18px; display: grid; gap: 8px; justify-items: start; }
+
+/* operations */
+.operations { padding-top: 28px; }
+.ops-main { max-width: 84ch; }
+.ops-section { margin-top: 30px; display: grid; gap: 10px; justify-items: start; }
+.ops-scanners, .ops-jobs, .ops-ledger { width: 100%; border-top: 1px solid var(--c-line); }
+.ops-scanners li, .ops-jobs li, .ops-ledger li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 18px; padding: 10px 0; border-bottom: 1px solid var(--c-line); font-size: var(--t-small); }
+.ops-jobs li { justify-content: flex-start; gap: 4px 14px; }
+.ops-ledger li > span:first-child { flex: 1 1 40ch; min-width: 0; }
+.ops-ledger a { text-decoration: underline; text-decoration-color: var(--c-amber); text-underline-offset: 3px; }
+
 /* deep reports */
 .deep-reports { padding-top: 28px; }
 .dr-main { max-width: 78ch; }
