@@ -5,7 +5,7 @@ import { formatAge } from '../app/time';
 import { errorText, score } from '../app/text';
 import { usePolling } from '../hooks/usePolling';
 import { useCapability } from '../hooks/useCapability';
-import { AGENT_GAP, Sentence, proposalsInLastDay, scannerSentences, scoringSentences, verdictSentence } from '../briefing/health';
+import { Sentence, agentSentences, proposalsInLastDay, scannerSentences, scoringSentences, verdictSentence } from '../briefing/health';
 import { newSince, readLastSeen, windowStart, writeLastSeen, FIRST_VISIT_HOURS } from '../briefing/since';
 import { ArchiveControl, MarkControl } from './DiscoveryActions';
 import { ProposalCard } from './ProposalCard';
@@ -109,6 +109,8 @@ export function Briefing({ apiKey, onCaption }: BriefingProps) {
   for (const j of failingJobs) needs.push(`${j.source} is failing`);
   if (verdictsOpen > 0) needs.push(`${verdictsOpen} ${verdictsOpen === 1 ? 'proposal waits' : 'proposals wait'} for a verdict`);
   if (fresh && fresh.items.length > 0) needs.push(`${fresh.items.length} critical or high ${fresh.items.length === 1 ? 'discovery is' : 'discoveries are'} new since you last looked`);
+  if (ov?.agent?.lastCycle?.outcome === 'failed') needs.push('The last Innovation Agent cycle failed');
+  if (ov?.agent && ov.agent.cycles === 0 && ov.agent.lastCycle) needs.push('The Innovation Agent has not run in the last 24 hours');
   if (ov?.totals.markedForReview) needs.push(`${ov.totals.markedForReview} marked for review`);
   if (apiKey === '') needs.push('The admin key is not set, so verdicts, marks and archiving are off');
 
@@ -128,7 +130,7 @@ export function Briefing({ apiKey, onCaption }: BriefingProps) {
             <>
               <Lines sentences={scannerSentences(ov.latestJobs, now)} />
               <Lines sentences={scoringSentences(ov, queue !== 'absent')} />
-              <Lines sentences={[verdictSentence(proposedList.length, reviewList.length), AGENT_GAP]} />
+              <Lines sentences={[verdictSentence(proposedList.length, reviewList.length), ...agentSentences(ov, now)]} />
             </>
           )}
         </section>
@@ -164,7 +166,6 @@ export function Briefing({ apiKey, onCaption }: BriefingProps) {
             Critical and high only.
             {rememberFailed ? ' This browser would not store the time, so it will forget it on reload.' : ''}
           </p>
-          <p className="quiet">The model gave a reason and a recommended action for each score, but the system does not keep them yet. Only the scores show.</p>
           {(critical.error && !critical.data) || (high.error && !high.data) ? (
             <p className="quiet" role="alert">Could not load discoveries. {errorText((critical.error ?? high.error)!)}</p>
           ) : !fresh ? (
@@ -185,6 +186,14 @@ export function Briefing({ apiKey, onCaption }: BriefingProps) {
                     <div><b>{score(d.threat_score)}</b><span>threat</span></div>
                     <div><b>{score(d.opportunity_score)}</b><span>opportunity</span></div>
                   </div>
+                  {d.reasoning ? (
+                    <p className="signal-reason"><span className="quiet">Why it scored this</span> {d.reasoning}</p>
+                  ) : (
+                    <p className="quiet">The model's reason was not kept for this one. It was scored before reasons were stored.</p>
+                  )}
+                  {d.recommended_action ? (
+                    <p className="signal-reason"><span className="quiet">What the model suggests</span> {d.recommended_action}</p>
+                  ) : null}
                   {d.description ? <p className="blurb">{d.description}</p> : null}
                   {apiKey === '' ? (
                     <p className="quiet">Marking and archiving need the admin key. Set it at the top right.</p>
@@ -223,6 +232,7 @@ export function Briefing({ apiKey, onCaption }: BriefingProps) {
           <ul className="funnel">
             <li><span>Scored</span><b>{day.scored}</b></li>
             <li><span>Critical or high</span><b>{day.urgent}</b></li>
+            {ov?.filter ? <li><span>Dropped by the keyword filter</span><b>{ov.filter.dropped}</b></li> : null}
             <li>
               <span>Proposals written</span>
               <b>{made ? `${made.atLeast ? 'at least ' : ''}${made.count}` : '...'}</b>
@@ -231,7 +241,11 @@ export function Briefing({ apiKey, onCaption }: BriefingProps) {
         ) : (
           <p className="quiet">Loading.</p>
         )}
-        <p className="quiet">How many items the scanners looked at, and how many the keyword filter dropped, is not counted yet.</p>
+        <p className="quiet">
+          {ov?.filter
+            ? 'Distinct items the keyword filter dropped. How many items the scanners looked at in total is not counted yet.'
+            : 'How many items the scanners looked at, and how many the keyword filter dropped, is not counted on this server yet.'}
+        </p>
 
         <h2 className="rail-title">Scanners</h2>
         <ul className="status">

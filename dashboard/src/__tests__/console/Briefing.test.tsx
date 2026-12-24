@@ -63,19 +63,47 @@ describe('Briefing', () => {
     expect(screen.getByText(/reddit failed .*Reddit returned HTTP 403/)).toBeInTheDocument();
     expect(screen.getByText('2 stored discoveries have no score.')).toBeInTheDocument();
     expect(screen.getByText(/needs the assessment queue \(UPG-08\)/)).toBeInTheDocument();
-    expect(screen.getByText(/What the Innovation Agent did in each cycle is not recorded yet/)).toBeInTheDocument();
+    expect(screen.getByText(/This server does not record what the Innovation Agent did in each cycle/)).toBeInTheDocument();
     expect(screen.getByText('1 proposal is waiting for a first look and 1 is kept for review.')).toBeInTheDocument();
   });
 
-  it('shows each proposal with the agent reasoning and its sources labelled as free text', async () => {
+  it('shows each proposal with the agent reasoning and, for one that predates the link, its sources as free text', async () => {
     install();
     render(<Briefing apiKey="" onCaption={() => undefined} />);
     const card = await screen.findByRole('article', { name: 'Signal Ledger' });
     expect(within(card).getByText('Three signals point at the same gap.')).toBeInTheDocument();
     expect(within(card).getByText('A paper on drift')).toBeInTheDocument();
-    expect(within(card).getByText(/Free text, not linked to discoveries yet/)).toBeInTheDocument();
+    expect(within(card).getByText(/This proposal predates the recorded link to discoveries/)).toBeInTheDocument();
     expect(within(card).getByLabelText('Novelty 8 out of 10')).toBeInTheDocument();
     expect(screen.getByRole('article', { name: 'Kept One' })).toBeInTheDocument();
+  });
+
+  it('shows the recorded evidence first, with links, and the free text as the agent\'s own words', async () => {
+    install((url) =>
+      url.pathname === '/api/v1/proposals' && url.searchParams.get('status') === 'proposed'
+        ? { status: 200, body: [proposal({ evidence_count: 12, evidence: [
+            { id: 1, title: 'Agent SDK breaking change', url: 'https://example.test/1', source: 'github', level: 'CRITICAL', threat: '9.40', opportunity: '7.00', theme: 'contracts' },
+            { id: 2, title: 'Registry signs manifests', url: 'https://example.test/2', source: 'arxiv', level: 'HIGH', threat: '7.00', opportunity: '8.00', theme: 'registries' },
+          ] })] }
+        : undefined
+    );
+    render(<Briefing apiKey="" onCaption={() => undefined} />);
+    const card = await screen.findByRole('article', { name: 'Signal Ledger' });
+    expect(within(card).getByRole('link', { name: 'Agent SDK breaking change' })).toHaveAttribute('href', 'https://example.test/1');
+    expect(within(card).getByText(/2 of 12 shown, highest threat first/)).toBeInTheDocument();
+    expect(within(card).getByText(/in its own words/)).toBeInTheDocument();
+    expect(within(card).queryByText(/predates the recorded link/)).not.toBeInTheDocument();
+  });
+
+  it('shows the model\'s reason and suggested action when they were stored', async () => {
+    install((url) =>
+      url.pathname === '/api/v1/discoveries' && url.searchParams.get('level') === 'HIGH'
+        ? { status: 200, body: { items: [{ ...discovery(2, 'HIGH', '7.00', 3), reasoning: 'Signed manifests change trust.', recommended_action: 'Evaluate for adoption.' }], page: 1, limit: 100, total: 1 } }
+        : undefined
+    );
+    render(<Briefing apiKey="" onCaption={() => undefined} />);
+    expect(await screen.findByText('Signed manifests change trust.')).toBeInTheDocument();
+    expect(screen.getByText('Evaluate for adoption.')).toBeInTheDocument();
   });
 
   it('shows no verdict, mark or archive controls without the admin key and says why', async () => {
@@ -155,7 +183,7 @@ describe('Briefing', () => {
     render(<Briefing apiKey="" onCaption={() => undefined} />);
     const titles = await screen.findAllByRole('heading', { level: 3, name: /^Signal \d/ });
     expect(titles.map((h) => h.textContent)).toEqual(['Signal 1', 'Signal 2']);
-    expect(screen.getByText(/does not keep them yet/)).toBeInTheDocument();
+    expect(screen.getAllByText(/was not kept for this one/).length).toBe(2);
     expect(screen.getByText(/last 24 hours/)).toBeInTheDocument();
   });
 
@@ -179,7 +207,29 @@ describe('Briefing', () => {
     const scored = within(rail).getByText('Scored').parentElement!;
     expect(scored).toHaveTextContent('7');
     expect(within(rail).getByText('Critical or high').parentElement).toHaveTextContent('3');
-    expect(within(rail).getByText(/keyword filter dropped, is not counted yet/)).toBeInTheDocument();
+    expect(within(rail).getByText(/not counted on this server yet/)).toBeInTheDocument();
+    expect(within(rail).queryByText('Dropped by the keyword filter')).not.toBeInTheDocument();
+  });
+
+  it('reports what the agent did and the filter dropped when the server records them', async () => {
+    const withStage4 = {
+      ...OVERVIEW,
+      agent: {
+        cycles: 5,
+        byOutcome: { proposed: 1, insufficient_signals: 2, no_concept: 1, duplicate: 0, failed: 1 },
+        lastCycle: { startedAt: iso(0.4), finishedAt: iso(0.3), outcome: 'failed', reason: null, error: 'model unreachable', proposalId: null },
+      },
+      filter: { dropped: 137, bySource: [{ source: 'hackernews', count: 137 }] },
+    };
+    install((url) => (url.pathname === '/api/v1/overview' ? { status: 200, body: withStage4 } : undefined));
+    render(<Briefing apiKey="" onCaption={() => undefined} />);
+    expect(await screen.findByText('The Innovation Agent ran 5 cycles in the last 24 hours: 1 wrote a proposal, 2 had too few signals, 1 found nothing new, 1 failed.')).toBeInTheDocument();
+    expect(screen.getByText(/Its last cycle failed .*model unreachable/)).toBeInTheDocument();
+    expect(screen.queryByText(/does not record what the Innovation Agent did/)).not.toBeInTheDocument();
+    const rail = screen.getByRole('complementary');
+    expect(within(rail).getByText('Dropped by the keyword filter').parentElement).toHaveTextContent('137');
+    expect(within(rail).getByText('The last Innovation Agent cycle failed')).toBeInTheDocument();
+    expect(within(rail).getByText(/How many items the scanners looked at in total is not counted yet/)).toBeInTheDocument();
   });
 
   it('says the briefing could not load, with the reason, when the API is down', async () => {

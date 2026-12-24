@@ -90,7 +90,7 @@ AES-256-GCM per secret. A fresh 32-byte salt and 12-byte random nonce for every 
 
 ## Retired keys
 
-SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), ENABLE_AUTO_ANALYSIS, INNOVATION_CYCLE_MINUTES (no reader exists; ENABLE_SCHEDULER had none either until PR 74 made it real, and it is registered as environment-only), LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
+SCAN_GITHUB, SCAN_HACKERNEWS, SCAN_REDDIT, SCAN_ARXIV and the four `*_SCAN_FREQUENCY` (the Scanners tab and `scanner_configs` own these), ENABLE_AUTO_ANALYSIS, LLM_DEFAULT_MODEL, LLM_CREATIVE_MODEL (the real keys are BITNET_MODEL, INNOVATION_MODEL, INNOVATION_CREATIVE_MODEL), CORS_ORIGIN (the code reads CORS_ORIGINS).
 
 ## Rotating the master key
 
@@ -111,6 +111,14 @@ A future rotation job must: open every `config_overrides.enc` row with the key v
 | The old console's Configuration subtitle still says "applied on next scheduler cycle" | The console rebuild replaces that screen; editing it here would be thrown away | CON-05 and CON-10 |
 | `readBy` is declared, not derived | Which process constructs which reader is a code fact the registry states by hand | The registry invariant test covers that a reader exists, not which process |
 | Master key loss is unrecoverable by design | Secrets are encrypted at rest; there is no escrow | Operator backup of the key, documented in `.env.example` |
+
+## Addendum DEC-20261223-023: INNOVATION_CYCLE_MINUTES re-registered
+
+INNOVATION_CYCLE_MINUTES was retired because no code read it. The scheduler now reads it (`currentInnovationMinutes()` in `InnovationScheduler.ts`) and re-registers its innovation cron task within one config poll interval of a change, so it is registered as `live`, group Scheduling, type `enum`, default `20`. The enum is the set of intervals a cron expression can express exactly: 5, 10, 15, 20, 30, 60, 120, 180, 360, 720 and 1440 minutes. A value outside it falls back to 20.
+
+## Addendum DEC-20261223-024: alert transport keys
+
+Three keys registered for G-02, all read by the scheduler through `getSetting`: `ALERT_CHAT` (live, enum `slack` or `teams`, default `slack`), `TEAMS_WEBHOOK_URL` (restart, secret, url) and `ALERT_MAX_PER_HOUR` (live, int 1 to 1000, default 10). `SLACK_WEBHOOK_URL` and the SMTP keys are unchanged. Email is independent of `ALERT_CHAT`.
 
 ## Addendum DEC-20261223-027: model endpoints and slots
 

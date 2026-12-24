@@ -15,7 +15,7 @@ export class CompetitiveReportGenerator {
   private llm: SlotClient;
 
   constructor() {
-    this.llm = createSlotClient('synthesis');
+    this.llm = createSlotClient('deep_analysis');
   }
 
   /**
@@ -32,7 +32,7 @@ export class CompetitiveReportGenerator {
 
     try {
       const response = await this.llm.chat.completions.create({
-        // GL-20: the synthesis slot's model, not the scoring default --
+        // GL-20: the deep analysis slot's model, not the scoring default --
         // competitive synthesis is a generative writing task, not classification.
         messages: [
           {
