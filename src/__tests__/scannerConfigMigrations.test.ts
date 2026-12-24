@@ -92,7 +92,7 @@ describe('built-in scanner seed migration (UPG-02)', () => {
 });
 
 describe('Reddit scanner retirement migration (G-18)', () => {
-  const retireMigration = require('../../migrations/1796320000000_retire-reddit-scanner.cjs');
+  const retireMigration = require('../../migrations/1796320000001_retire-reddit-scanner.cjs');
 
   it('disables only the built-in reddit row, never deletes it', () => {
     const sql = captureSql(retireMigration.up);
@@ -107,7 +107,7 @@ describe('Reddit scanner retirement migration (G-18)', () => {
 
   it('sorts after every migration that creates or seeds scanner_configs, so a fresh database ends with reddit disabled', () => {
     const files = fs.readdirSync(path.join(process.cwd(), 'migrations')).filter((f) => f.endsWith('.cjs')).sort();
-    const retire = files.indexOf('1796320000000_retire-reddit-scanner.cjs');
+    const retire = files.indexOf('1796320000001_retire-reddit-scanner.cjs');
     const seed = files.indexOf('1796280000001_seed-scanner-configs.cjs');
     expect(seed).toBeGreaterThanOrEqual(0);
     expect(retire).toBeGreaterThan(seed);
