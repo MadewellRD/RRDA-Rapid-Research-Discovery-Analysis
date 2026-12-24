@@ -198,3 +198,20 @@ export type SlotTestResult = {
   dimensions?: number;
   error?: string;
 };
+
+/** C-15 feed. Contract: docs/engineering-spec/console-api-contract.md, stage 4. */
+export type EventType = 'discovery.mark' | 'discovery.archive' | 'proposal.status' | 'config.change' | 'agent.cycle';
+export type EventGroup = 'discovery' | 'proposal' | 'config' | 'agent';
+
+export type LedgerEvent = {
+  key: string;
+  type: EventType;
+  at: string;
+  subjectKind: 'discovery' | 'proposal' | 'setting' | 'agent';
+  subjectId: string;
+  detail: Record<string, unknown>;
+};
+
+export type EventPage = { items: LedgerEvent[]; nextBefore: string | null };
+
+export type ScanQueued = { id: string; status: 'queued'; source: string };
