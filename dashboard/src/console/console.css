@@ -27,7 +27,7 @@
 }
 .wordmark { font: 800 19px var(--f-display); letter-spacing: 0.06em; }
 .caption { color: var(--c-muted); font-size: 14px; min-height: 1.4em; }
-.shell-nav { display: flex; gap: 20px; font-size: 14px; }
+.shell-nav { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; }
 .shell-nav a { color: var(--c-muted); padding-bottom: 2px; border-bottom: 1.5px solid transparent; }
 .shell-nav a[aria-current='page'] { color: var(--c-bone); border-bottom-color: var(--c-amber); }
 .shell-nav a:hover { color: var(--c-bone); }
@@ -215,4 +215,60 @@ select.note-input { background: var(--c-ground-raise); padding: 4px 2px; }
   .set-nav button { border-left: 0; border-bottom: 2px solid transparent; padding: 6px 0; white-space: nowrap; }
   .set-nav button[aria-pressed='true'] { border-bottom-color: var(--c-amber); }
   .set-dot { margin-left: 6px; margin-right: 0; }
+}
+
+/* scanners, and the schema-driven config form (shared with the classic console) restyled to this ground */
+.scanners { padding-top: 28px; }
+.sc-main { max-width: 78ch; }
+.sc-summary { margin: 4px 0 8px; max-width: none; }
+.sc-list { border-top: 1px solid var(--c-line); margin-top: 22px; }
+.sc-row { border-bottom: 1px solid var(--c-line); padding: 20px 0 22px; display: grid; gap: 6px; justify-items: start; }
+.sc-state { font: 700 15px var(--f-text); color: var(--c-amber); }
+.sc-state.off { color: var(--c-muted); }
+.sc-form { max-width: 56ch; }
+.sc-fields { display: grid; gap: 14px; max-width: 56ch; margin: 14px 0 20px; }
+.sc-field { display: grid; gap: 2px; min-width: 0; }
+.sc-mono, .shell .sf-json { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; }
+.sc-preset { width: auto; flex: none; }
+.sc-check { display: flex; gap: 10px; align-items: center; font-size: var(--t-body); }
+.sc-add { padding: 24px 0 8px; border-bottom: 1px solid var(--c-line); margin-bottom: 8px; }
+.sc-config { width: 100%; margin: 10px 0; display: grid; gap: 10px; }
+.sc-test { display: grid; gap: 6px; width: 100%; justify-items: start; }
+.shell input[type='checkbox'] { accent-color: var(--c-amber); }
+.sc-test-ok { color: var(--c-bone); font-weight: 600; }
+.sc-sample { display: grid; gap: 4px; font-size: var(--t-small); }
+.sc-sample a { text-decoration: underline; text-decoration-color: var(--c-amber); text-underline-offset: 3px; }
+.sc-issues { margin-top: 4px; padding-left: 14px; }
+.sc-issues li { list-style: disc; }
+
+.shell .sf { display: grid; gap: 12px; width: 100%; }
+.shell .sf-toolbar { display: flex; justify-content: flex-end; }
+.shell .sf-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 22px; }
+.shell .sf-field { display: grid; gap: 4px; min-width: 0; align-content: start; }
+.shell .sf-wide { grid-column: 1 / -1; }
+.shell .sf-check { display: flex; align-items: center; gap: 10px; }
+.shell .sf-group, .shell .sf-kv { border: 1px solid var(--c-line); border-radius: 0; padding: 12px 14px; display: grid; gap: 10px; margin: 0; min-width: 0; }
+.shell .sf-group > legend, .shell .sf-kv > legend { padding: 0 6px; }
+.shell .sf-kv-row { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; width: 100%; }
+.shell .config-label { display: grid; gap: 2px; color: var(--c-bone); font: 600 14px var(--f-text); }
+.shell .config-desc { color: var(--c-muted); font: 400 12px var(--f-text); }
+.shell .sf-req { color: var(--c-amber); margin-left: 4px; }
+.shell .sf-error { color: var(--c-fail); font-size: 12px; }
+.shell .config-input {
+  background: transparent; border: 0; border-bottom: 1.5px solid var(--c-muted); border-radius: 0; color: var(--c-bone);
+  padding: 4px 2px; font: 500 14px var(--f-text); width: 100%; min-width: 0;
+}
+.shell .config-input:focus { border-bottom-color: var(--c-amber); background: transparent; outline: none; }
+.shell select.config-input { background: var(--c-ground-raise); }
+.shell textarea.config-input { border: 1.5px solid var(--c-line); padding: 8px; }
+.shell .btn-ghost {
+  background: none; border: 0; border-bottom: 1.5px solid var(--c-muted); border-radius: 0; color: var(--c-muted);
+  font: 500 13px var(--f-text); padding: 0 0 2px; cursor: pointer; width: auto; justify-self: start;
+}
+.shell .btn-ghost:hover { color: var(--c-bone); border-bottom-color: var(--c-bone); }
+.shell .btn-ghost:disabled { opacity: 0.4; cursor: not-allowed; }
+
+@media (max-width: 900px) {
+  .shell .sf-fields { grid-template-columns: minmax(0, 1fr); }
+  .shell .sf-kv-row { grid-template-columns: minmax(0, 1fr); }
 }
