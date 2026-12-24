@@ -198,3 +198,18 @@ export type SlotTestResult = {
   dimensions?: number;
   error?: string;
 };
+
+/** GET /api/v1/reports/deep-analyses: the newest 20, one row per repository analysis. */
+export type DeepReport = {
+  id: number;
+  discovery_id: number;
+  analyzed_at: string;
+  total_loc: number | null;
+  file_count: number | null;
+  frameworks: unknown;
+  architecture_pattern: string | null;
+  ai_competitive_analysis: string | null;
+  title: string;
+  source: string;
+  url: string;
+};
