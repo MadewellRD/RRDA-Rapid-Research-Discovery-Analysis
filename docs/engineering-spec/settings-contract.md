@@ -133,3 +133,7 @@ A key belongs to its endpoint and is never sent to another. `OPENAI_API_KEY` goe
 ## Addendum DEC-20261223-028: automatic deep analysis
 
 Two keys, group `Deep analysis`, read by the scheduler only: `ENABLE_AUTO_ANALYSIS` (bool, live, default true) and `DEEP_ANALYSIS_MAX_PER_RUN` (int 1 to 20, live, default 2). `ENABLE_AUTO_ANALYSIS` was a retired key while nothing read it; it is restored here with a real reader (`src/scheduler/AutoDeepAnalysis.ts`) and removed from the retired list above. Turning it off stops a run in progress before its next clone.
+
+## Addendum DEC-20261224-002: testing a slot
+
+No new keys. `POST /api/v1/admin/llm/slots/{slot}/test` (admin key, `slot` one of scoring, clustering, synthesis, deep_analysis, embeddings) returns 200 `{ slot, ok, endpoint, model, server, latencyMs, dimensions?, error? }` and 400 for an unknown slot. `server` is scheme, host and port only. It uses the resolver, so it tests exactly what a job would use, with the endpoint's own key; the key is removed from any error text. It does not queue behind the endpoint's concurrency limit and waits at most 60 seconds. The embeddings slot must return 1536 dimensions (`innovation_proposals.concept_embedding` is `vector(1536)`).

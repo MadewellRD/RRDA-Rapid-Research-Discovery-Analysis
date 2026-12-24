@@ -1319,3 +1319,15 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: notifier methods on Slack, Teams and Email, the orchestrator method, the `*/5 * * * *` system task, README sentence.
 - **Reversibility**: Reversible. Revert the PR, or leave the transports unconfigured.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens when the console gains in-app notifications or when the Teams transport is first used against a real tenant.
+
+---
+
+## DEC-20261224-002
+
+- **RRDA component and decision**: Model configuration, G-11 items 3 and 4. A new admin endpoint `POST /api/v1/admin/llm/slots/{slot}/test` tests what a slot resolves to; the embeddings slot is held to 1536 dimensions (reported by the test, and enforced in the Innovation Agent, which falls back to the string comparison with a warning instead of a database error); README and `.env.example` now describe the real names (`INNOVATION_MODEL`, `INNOVATION_CREATIVE_MODEL`, the endpoint and slot keys) and say which of them docker-compose forwards.
+- **Tier and tolerance basis**: Tier 2, public API contract. Will chose "Endpoint and dimension guard" on a decision card on 2026-12-24 (his own tap). The change is additive: one POST under the admin prefix, no settings keys, no schema change. The dimension is a constant, not a setting, because the column is `vector(1536)`; a setting would only let an operator choose a value the database rejects.
+- **Framework basis**: ITIL 4 change enablement (normal change, additive, reversible); DevOps/SRE change management (the test sends one request, with a 60 second cap, never queues behind live work, and returns failures instead of throwing); PMBOK 7 delivery domain.
+- **Ground truth queried**: `src/llm/slots.ts`, `client.ts`, `InnovationAgent.ts`, `src/server/app.ts`, `docker-compose.yml` (forwards only `LLM_PROVIDER`, `OPENAI_API_KEY`, `BITNET_BASE_URL`, `BITNET_MODEL`, so the docs now point to the console for everything else). Tests: 13 new (slot test against a stub OpenAI server for chat, embeddings at 1536 and 768, a 401 with the key redacted, an undefined endpoint, a hosted slot with no key, the route behind the admin key, unknown slot, end to end; agent guard at 1536, 768 and 3072); tsc and eslint clean, backend suite 577 passed. As of 2026-12-24.
+- **Action**: `src/llm/slotTest.ts`, `src/server/llmRoutes.ts`, mount in `app.ts`, guard in `InnovationAgent.ts`, `openapi.yaml`, CHANGELOG, contract addendum, README and `.env.example`.
+- **Reversibility**: Reversible. Revert the PR; nothing stores state.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens when the console wires the test button, or if an operator needs a non-1536 embedding model (needs a migration, a Tier 2 change).

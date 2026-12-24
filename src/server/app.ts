@@ -17,6 +17,7 @@ import { ScannerConfigRecord } from '../scanners/ScannerPlugin.js';
 import { Discovery } from '../types/index.js';
 import { createScannerRouter, ScannerRouterDeps } from './scannerRoutes.js';
 import { createSettingsRouter } from './settingsRoutes.js';
+import { createLlmRouter } from './llmRoutes.js';
 import { SettingsRejectedError, SettingsService } from '../config/SettingsService.js';
 import { getSetting, SECRET_MASK } from '../config/settings.js';
 import { createConsoleReadRouter, JOB_COLUMNS } from './consoleRoutes.js';
@@ -537,6 +538,9 @@ export function createApp(appDeps: AppDeps = {}) {
     appDeps.settings ??
     new SettingsService({ query: (sql, params) => getPool().query(sql, params), connect: () => getPool().connect() });
   app.use('/api/v1/admin/settings', createSettingsRouter(settings));
+
+  // Model slot test (DEC-20261224-002): one tiny request to what a slot resolves to.
+  app.use('/api/v1/admin/llm', createLlmRouter());
 
   /**
    * GET /api/v1/admin/config (deprecated, use /api/v1/admin/settings)

@@ -249,10 +249,22 @@ When `SMTP_SECURE=false` and `SMTP_PORT=587`, the transporter forces `requireTLS
 
 ### LLM configuration
 
-RRDA uses two model slots:
+RRDA calls a model for five tasks, called slots: `scoring`, `clustering`, `synthesis` (the Innovation Agent's creative pass), `deep_analysis` and `embeddings`. With nothing set beyond the provider, every slot uses one endpoint, and the models are the ones below. In the Docker stack, `docker-compose.yml` forwards only `LLM_PROVIDER`, `OPENAI_API_KEY`, `BITNET_BASE_URL` and `BITNET_MODEL` from `.env`; every other model setting in this section is set in the console settings screen, which stores it in the database.
 
-- **Default model** (`LLM_DEFAULT_MODEL`, default `gpt-4o-mini`) — used for domain scoring, classification, and thematic clustering. High-volume, cost-sensitive.
-- **Creative model** (`LLM_CREATIVE_MODEL`, default `gpt-4o`) — used for the Innovation Agent's synthesis pass. Low-volume, quality-sensitive.
+- **Scoring and clustering**: `INNOVATION_MODEL` (default `gpt-4o-mini`; `BITNET_MODEL` when `LLM_PROVIDER=bitnet`). High-volume, cost-sensitive.
+- **Synthesis and deep analysis**: `INNOVATION_CREATIVE_MODEL` (default `gpt-4o`; `BITNET_MODEL` in `bitnet` mode). Low-volume, quality-sensitive.
+- **Embeddings**: `text-embedding-3-small`, 1536 dimensions.
+
+To send different slots to different servers or models, define up to four named endpoints and point each slot at one by name. Everything below is edited in the console and is live, except the endpoint API keys, which are encrypted and apply on restart.
+
+| Setting | Meaning |
+|---|---|
+| `LLM_ENDPOINT_n_NAME`, `_BASE_URL`, `_API_KEY`, `_CONCURRENCY` (n = 1 to 4) | One named server. The key is encrypted at rest and is sent to that server only. Concurrency is the most simultaneous calls to it across all slots; unset means 1 for a private or loopback address, 4 otherwise. The name `default` is reserved for the provider settings below. |
+| `LLM_<SLOT>_ENDPOINT` | Endpoint name for that slot (`SCORING`, `CLUSTERING`, `SYNTHESIS`, `DEEP_ANALYSIS`, `EMBEDDINGS`). Unset inherits the scoring slot's endpoint. |
+| `LLM_<SLOT>_MODEL` | Model name for that slot. |
+| `LLM_<SLOT>_TIMEOUT_SECONDS` | Per-request timeout. Unset inherits the scoring slot, then `LLM_TIMEOUT_SECONDS`, then 1800. |
+
+`POST /api/v1/admin/llm/slots/<slot>/test` sends one tiny request to what a slot is set to and tells you whether it answered, how long it took and, for embeddings, whether the model returns the 1536 dimensions proposals are stored with. A slot that names an endpoint that is not defined, or has no URL, fails with a message naming the setting; it never falls back to another server. `OPENAI_API_KEY` is used by the `default` endpoint only. A single local model serves one request at a time at concurrency 1, so deep analysis and scoring queue against each other; give deep analysis its own endpoint if you have a second server.
 
 To use a local inference server instead of OpenAI, set `LLM_PROVIDER=bitnet` and point `BITNET_BASE_URL` at any OpenAI-compatible endpoint (BitNet, Ollama, LM Studio, etc.). Embeddings (`text-embedding-3-small`, 1536 dimensions) are requested from the same endpoint as chat. In `bitnet` mode that is your local server, and there is no fallback to OpenAI. If it does not serve that embedding model, the Innovation Agent degrades to a capped LLM string comparison against the 10 most recent proposals.
 
