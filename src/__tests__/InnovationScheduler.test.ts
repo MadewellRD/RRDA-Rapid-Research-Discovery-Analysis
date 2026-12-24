@@ -40,7 +40,7 @@ function harness(records: ScannerConfigRecord[], existing: Array<{ source: strin
     registry,
     core,
     innovation: { run: vi.fn(async () => null) },
-    alerts: { sendDailyDigest: vi.fn(async () => undefined), sendWeeklyReport: vi.fn(async () => undefined), processDiscovery: vi.fn(async () => undefined) },
+    alerts: { sendDailyDigest: vi.fn(async () => undefined), sendWeeklyReport: vi.fn(async () => undefined), processDiscovery: vi.fn(async () => undefined), processAcceptedProposals: vi.fn(async () => 0) },
     autoDeepAnalysis: { runOnce: vi.fn(async () => ({ analysed: 0, failed: 0 })) },
     pool: { query } as never,
     schedule: vi.fn((expression: string, fn: () => void, options: { timezone: string }) => {
@@ -84,8 +84,8 @@ describe('InnovationScheduler config sourced from the database (UPG-02)', () => 
     const { scheduler, tasks } = harness([]);
     await scheduler.start({ runInitial: false });
     expect(scheduler.scheduledScannerIds()).toEqual([]);
-    // Only the innovation cycle, the deep-analysis pass and the two alert crons remain.
-    expect(tasks.map((t) => t.expression)).toEqual(['*/20 * * * *', '*/10 * * * *', '0 8 * * *', '0 9 * * 1']);
+    // Only the innovation cycle, the deep-analysis pass, the accepted-proposal notices and the two alert crons remain.
+    expect(tasks.map((t) => t.expression)).toEqual(['*/20 * * * *', '*/10 * * * *', '*/5 * * * *', '0 8 * * *', '0 9 * * 1']);
   });
 
   it('scheduler source contains no scanner imports, scanner parameters or scanner cron literals', () => {
@@ -261,7 +261,7 @@ describe('InnovationScheduler dynamic scheduling and hot reload (UPG-05)', () =>
     h.source.records = [{ ...arxivDefaultRecord, config: { maxResults: 999 } }];
     await vi.advanceTimersByTimeAsync(30_000);
     expect(h.scheduler.scheduledScannerIds()).toEqual([]);
-    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['*/20 * * * *', '*/10 * * * *', '0 8 * * *', '0 9 * * 1']);
+    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['*/20 * * * *', '*/10 * * * *', '*/5 * * * *', '0 8 * * *', '0 9 * * 1']);
     await h.scheduler.shutdown();
   });
 
@@ -532,11 +532,11 @@ describe('Innovation interval is a live setting (G-03)', () => {
     vi.stubEnv('INNOVATION_CYCLE_MINUTES', '120');
     await vi.advanceTimersByTimeAsync(30_000);
     expect(h.tasks[0].stop).toHaveBeenCalledTimes(1);
-    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['*/10 * * * *', '0 8 * * *', '0 9 * * 1', '0 */2 * * *']);
+    expect(liveTasks(h.tasks).map((t) => t.expression)).toEqual(['*/10 * * * *', '*/5 * * * *', '0 8 * * *', '0 9 * * 1', '0 */2 * * *']);
 
     // unchanged setting: no churn
     await vi.advanceTimersByTimeAsync(90_000);
-    expect(h.tasks).toHaveLength(5);
+    expect(h.tasks).toHaveLength(6);
     await h.scheduler.shutdown();
   });
 
@@ -552,7 +552,7 @@ describe('Innovation interval is a live setting (G-03)', () => {
     await h.scheduler.shutdown();
     vi.stubEnv('INNOVATION_CYCLE_MINUTES', '60');
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(h.tasks).toHaveLength(4);
+    expect(h.tasks).toHaveLength(5);
   });
 
   it('cron expressions are exact for every offered interval', async () => {
@@ -564,5 +564,21 @@ describe('Innovation interval is a live setting (G-03)', () => {
     };
     expect([...(getDefinition('INNOVATION_CYCLE_MINUTES')?.options ?? [])]).toEqual(Object.keys(expected));
     for (const [minutes, cron] of Object.entries(expected)) expect(innovationCronExpression(Number(minutes))).toBe(cron);
+  });
+});
+
+describe('accepted-proposal notices in the scheduler (G-04)', () => {
+  it('runs processAcceptedProposals every five minutes and survives it throwing', async () => {
+    const h = harness([]);
+    await h.scheduler.start({ runInitial: false });
+    const task = h.tasks.find((t) => t.expression === '*/5 * * * *');
+    expect(task).toBeDefined();
+    const fn = h.deps.alerts!.processAcceptedProposals as ReturnType<typeof vi.fn>;
+    task!.fn();
+    await vi.waitFor(() => expect(fn).toHaveBeenCalledTimes(1));
+    fn.mockRejectedValueOnce(new Error('db down'));
+    task!.fn();
+    await vi.waitFor(() => expect(fn).toHaveBeenCalledTimes(2));
+    await h.scheduler.shutdown();
   });
 });

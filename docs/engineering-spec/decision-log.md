@@ -1306,3 +1306,16 @@ For item 3, chose "returns 0 with warning log" over removing `calculateCostSavin
 - **Action**: `src/scheduler/AutoDeepAnalysis.ts`, scheduler hook and shutdown wait, registry keys, migration `1796330000000_deep-analysis-attempts.cjs`, compose and `.env.example`, README sentence, contract addendum.
 - **Reversibility**: Reversible. Set `ENABLE_AUTO_ANALYSIS` to false (takes effect before the next clone) or revert; the attempts table can be dropped by the down migration.
 - **Owner and review trigger**: PM Desk capability audit thread. Reopens on Will's ruling on the default, or when UPG-14 replaces the job plumbing.
+
+---
+
+## DEC-20261224-001
+
+- **RRDA component and decision**: Notifications, G-04 remainder. A proposal moved to `accepted` produces a chat notice (Slack or Teams, by `ALERT_CHAT`) and an email, with name, concept, problem statement, novelty score, evidence count and the verdict note.
+- **Design**: the worker's scheduler polls the append-only `proposal_events` log every five minutes (`AlertOrchestrator.processAcceptedProposals`). The PATCH that accepts a proposal runs in the API process, which does not hold the chat or SMTP secrets, so polling the log avoids forwarding those secrets to the lean API image. Each event is looked at for 24 hours, at most three attempts, and a delivered or all-skipped result is final. A total failure is recorded with `metadata.retry = true` and tried again. Every attempt writes an `alerts` row of type `proposal_accepted`, so the delivery record from G-17 covers it.
+- **Tier and tolerance basis**: Tier 1. No new settings keys, no public API change, no schema change (reads `proposal_events`, `proposal_discoveries`, writes `alerts`). It reuses the transports Will approved in DEC-20261223 for G-02. Assumption stated: sending to channels already configured for alerts is inside that approval. Reversible, nothing is sent unless a chat or SMTP transport is configured.
+- **Framework basis**: ITIL 4 change enablement (normal change); DevOps/SRE change management (bounded retries, blast radius of five notices per poll, rollback by revert); PMBOK 7 delivery domain.
+- **Ground truth queried**: `src/notifiers/*`, `src/scheduler/InnovationScheduler.ts`, the proposal lifecycle migration. Live check against local PostgreSQL 16 with five seeded events: only the fresh accepted event with no finished alert was notified; an already delivered event, an event with three failed attempts, an event older than 24 hours and a non-accept transition were skipped; a second pass notified nothing. Tests: 11 new, backend suite 564 passed. As of 2026-12-24.
+- **Action**: notifier methods on Slack, Teams and Email, the orchestrator method, the `*/5 * * * *` system task, README sentence.
+- **Reversibility**: Reversible. Revert the PR, or leave the transports unconfigured.
+- **Owner and review trigger**: PM Desk capability audit thread. Reopens when the console gains in-app notifications or when the Teams transport is first used against a real tenant.

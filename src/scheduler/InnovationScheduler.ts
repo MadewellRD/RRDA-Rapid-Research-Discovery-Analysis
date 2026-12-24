@@ -108,7 +108,7 @@ export interface SchedulerDeps {
   registry: ScannerRegistry;
   core: Pick<RDACore, 'assessIntelligence' | 'storeDiscovery'>;
   innovation: { run(): Promise<unknown> };
-  alerts: Pick<AlertOrchestrator, 'sendDailyDigest' | 'sendWeeklyReport' | 'processDiscovery'>;
+  alerts: Pick<AlertOrchestrator, 'sendDailyDigest' | 'sendWeeklyReport' | 'processDiscovery' | 'processAcceptedProposals'>;
   /** G-01: picks and runs deep analyses for HIGH and CRITICAL repositories (ENABLE_AUTO_ANALYSIS). */
   autoDeepAnalysis: { runOnce(): Promise<unknown> };
   pool: Pick<Pool, 'query'>;
@@ -259,6 +259,13 @@ export class InnovationScheduler {
     this.innovationWatch = setInterval(() => this.syncInnovationInterval(), this.deps.configPollMs);
     this.innovationWatch.unref();
     this.systemTasks.push(schedule('*/10 * * * *', () => void this.runDeepAnalysis(), { timezone: TIMEZONE }));
+    // G-04: tell the team about proposals a person accepted since the last pass. The verdict is written by
+    // the API process, so this reads the proposal_events log rather than being called from there.
+    this.systemTasks.push(
+      schedule('*/5 * * * *', () => {
+        this.deps.alerts.processAcceptedProposals().catch((e: Error) => logger.error(`Accepted-proposal notifications failed: ${e.message}`));
+      }, { timezone: TIMEZONE })
+    );
     this.systemTasks.push(
       schedule('0 8 * * *', () => {
         logger.info('[SCHEDULED] Sending daily digest...');
